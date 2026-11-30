@@ -114,6 +114,14 @@ jobs:
         env:
           HIST_ALERTAS: /tmp/alertas_hist.json
 
+      - name: EXE · foto diária por UG, PI, ND e NE (para comparar dias)
+        continue-on-error: true
+        run: |
+          curl -sfL "https://raw.githubusercontent.com/${{ github.repository }}/dados/exe/exe_fotos.json.gz" -o /tmp/exe_fotos.json.gz || echo "sem foto anterior"
+          python scripts/exe_fotos.py saida
+        env:
+          EXE_FOTOS_ANT: /tmp/exe_fotos.json.gz
+
       - name: Comunicados do MGI/Transferegov e da CMO + prazos dos cronogramas de emendas (Calendário de parcerias)
         continue-on-error: true
         run: |
