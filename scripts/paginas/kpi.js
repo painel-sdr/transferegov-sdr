@@ -120,7 +120,7 @@ function kpiMetrica(d, cols){
 
 // ===================== listas: Extração em Excel e PDF + filtros da lista (25/11/2026 · por enquanto só no painel de teste) =====================
 // cada tabela(id, L, cols) registra a lista inteira (não só a página visível); os botões exportam o que está filtrado
-function tbxTeste(){ try{ return /\/teste\//.test(top.location.pathname); }catch(e){ return false; } }
+function tbxTeste(){ return true; }   // 30/11/2026: Extração e filtros das listas liberados também na produção
 function tbxReg(id, L, cols){ (window.TBX || (window.TBX = {}))[id] = {L: L, cols: cols}; }
 function tbxBar(id, L){
   if(!tbxTeste()) return '';
@@ -190,6 +190,7 @@ function lfHTML(id, L){
       if(x.dataset.tbxl){ if(P && P.baixarXlsx) return P.baixarXlsx(o);
         var csv = '﻿' + [o.cab.map(function(c){ return c.t; })].concat(o.linhas).map(function(l){ return l.map(function(v){ return '"' + String(v).replace(/"/g, '""') + '"'; }).join(';'); }).join('\r\n');
         var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], {type:'text/csv'})); a.download = o.arquivo + '.csv'; document.body.appendChild(a); a.click(); a.remove(); return; }
+      if(o.linhas.length > 5000){ o.filtros = o.filtros.concat(['PDF com as 5.000 primeiras de ' + o.linhas.length.toLocaleString('pt-BR') + ' linhas · a lista completa sai na Extração em Excel']); o.linhas = o.linhas.slice(0, 5000); o.tot = null; }
       if(P && P.__listaPDF) return P.__listaPDF(Object.assign({}, o, {linhas: o.linhas.map(function(l){ return l.map(function(v){ return typeof v === 'number' ? v.toLocaleString('pt-BR', {minimumFractionDigits:2, maximumFractionDigits:2}) : v; }); })}));
       window.print(); return; }
     var ab = e.target.closest && e.target.closest('[data-lfab]');
