@@ -10,9 +10,8 @@ jobs:
     steps:
       - run: |
           mkdir -p d && cd d
-          curl -sL "https://docs.google.com/spreadsheets/d/1_RUExAfrzACboP-haD8kPhCFDa94LeslU8qpM62L-GU/export?format=csv&gid=1204904051" -o exe.csv
-          curl -sL "https://docs.google.com/spreadsheets/d/1_RUExAfrzACboP-haD8kPhCFDa94LeslU8qpM62L-GU/export?format=csv&gid=925745894" -o atualiz.csv
-          wc -l *.csv; gzip -9 exe.csv
+          curl -sL "https://docs.google.com/spreadsheets/d/e/2PACX-1vSDXdU84kzlvFxawUZrrfJUnB2QLBlyaXhapv8Q6EOw3nJICvEKcYp-xHuvIdS03PtOm5RZhQf_W1Hx/pub?output=csv" -o orc.csv
+          wc -l orc.csv
           git init -q && git checkout -q -b diag-conv-saida
           git config user.name robo-transferegov && git config user.email robo-transferegov@users.noreply.github.com
           git add -A && git commit -q -m diag && git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" diag-conv-saida
