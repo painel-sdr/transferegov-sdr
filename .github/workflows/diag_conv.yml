@@ -10,8 +10,12 @@ jobs:
     steps:
       - run: |
           mkdir -p d && cd d
-          curl -sL "https://docs.google.com/spreadsheets/d/e/2PACX-1vSDXdU84kzlvFxawUZrrfJUnB2QLBlyaXhapv8Q6EOw3nJICvEKcYp-xHuvIdS03PtOm5RZhQf_W1Hx/pub?output=csv" -o orc.csv
-          wc -l orc.csv
+          for u in "https://contratos.comprasnet.gov.br/api/contrato/ug/130010" "https://contratos.comprasnet.gov.br/" "https://contratos.comprasnet.gov.br/api/v1/contrato/ug/130010" "https://dadosabertos.compras.gov.br/modulo-contratos/1_consultarContratos?pagina=1&tamanhoPagina=10&codigoUnidadeGestora=130010&dataVigenciaInicialMin=2025-01-01&dataVigenciaInicialMax=2026-12-31"; do
+            echo "== $u" >> r.txt
+            curl -s -m 40 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0" -o body.tmp -w "http=%{http_code} ip=%{remote_ip} t=%{time_total}\n" "$u" >> r.txt 2>&1 || echo "curl exit $?" >> r.txt
+            head -c 400 body.tmp >> r.txt; echo >> r.txt
+          done
+          cat r.txt; rm -f body.tmp
           git init -q && git checkout -q -b diag-conv-saida
           git config user.name robo-transferegov && git config user.email robo-transferegov@users.noreply.github.com
           git add -A && git commit -q -m diag && git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" diag-conv-saida
