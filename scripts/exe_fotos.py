@@ -49,5 +49,32 @@ def main(saida):
         json.dump({'colunas': ['ug', 'pi', 'acao', 'nd', 'ne', *COLS], 'fotos': fotos}, fh, ensure_ascii=False, separators=(',', ':'))
     print(f'exe_fotos: {len(linhas)} linhas hoje · {len(fotos)} dia(s) guardado(s)')
 
+def orcamento(saida):
+    """Foto diária do orçamento por ação · PO (Lei, suplementação, cancelado, dotação atual, bloqueado) → saida/orcamento/orc_fotos.json"""
+    arq = os.path.join(saida, 'orcamento', 'orcamento.csv')
+    if not os.path.exists(arq): print('orc_fotos: sem orcamento.csv nesta rodada'); return
+    ag = {}
+    for r in csv.DictReader(open(arq, encoding='utf-8')):
+        k = r['acao'] + '|' + r['po']
+        a = ag.setdefault(k, {'acao': r['acao'], 'po': r['po'], 'ini': 0.0, 'sup': 0.0, 'canc': 0.0, 'atu': 0.0, 'indisp': 0.0})
+        for c in ('ini', 'sup', 'canc', 'atu', 'indisp'):
+            try: a[c] += float(r.get(c) or 0)
+            except ValueError: pass
+    agora = datetime.now(timezone(timedelta(hours=-3)))
+    ant = {}
+    arq_ant = os.environ.get('ORC_FOTOS_ANT') or ''
+    if arq_ant and os.path.exists(arq_ant):
+        try: ant = json.load(open(arq_ant, encoding='utf-8'))
+        except Exception as e: print('orc_fotos: foto anterior ilegível', e)
+    fotos = ant.get('fotos', {})
+    fotos[agora.strftime('%Y-%m-%d')] = {'hora': agora.strftime('%d/%m/%Y %H:%M'), 'linhas': [[v['acao'], v['po']] + [round(v[c], 2) for c in ('ini', 'sup', 'canc', 'atu', 'indisp')] for v in ag.values()]}
+    lim = (agora - timedelta(days=400)).strftime('%Y-%m-%d')
+    fotos = {d: v for d, v in sorted(fotos.items()) if d >= lim}
+    json.dump({'colunas': ['acao', 'po', 'ini', 'sup', 'canc', 'atu', 'indisp'], 'fotos': fotos}, open(os.path.join(saida, 'orcamento', 'orc_fotos.json'), 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
+    print(f'orc_fotos: {len(ag)} ação·PO hoje · {len(fotos)} dia(s) guardado(s)')
+
 if __name__ == '__main__':
-    main(sys.argv[1] if len(sys.argv) > 1 else 'saida')
+    s = sys.argv[1] if len(sys.argv) > 1 else 'saida'
+    try: orcamento(s)
+    except Exception as e: print('orc_fotos: erro', e)
+    main(s)

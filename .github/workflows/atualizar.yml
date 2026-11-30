@@ -118,9 +118,11 @@ jobs:
         continue-on-error: true
         run: |
           curl -sfL "https://raw.githubusercontent.com/${{ github.repository }}/dados/exe/exe_fotos.json.gz" -o /tmp/exe_fotos.json.gz || echo "sem foto anterior"
+          curl -sfL "https://raw.githubusercontent.com/${{ github.repository }}/dados/orcamento/orc_fotos.json" -o /tmp/orc_fotos.json || echo "sem foto anterior do orçamento"
           python scripts/exe_fotos.py saida
         env:
           EXE_FOTOS_ANT: /tmp/exe_fotos.json.gz
+          ORC_FOTOS_ANT: /tmp/orc_fotos.json
 
       - name: Comunicados do MGI/Transferegov e da CMO + prazos dos cronogramas de emendas (Calendário de parcerias)
         continue-on-error: true
