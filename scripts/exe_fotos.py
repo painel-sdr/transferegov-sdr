@@ -8,7 +8,7 @@ import csv, gzip, io, json, os, re, sys, urllib.request
 from datetime import datetime, timedelta, timezone
 
 UGS = {'420013', '130010', '130141', '130255', '135098'}
-COLS = {'disp': 'CREDITO DISPONIVEL', 'indisp': 'CREDITO INDISPONIVEL', 'emp': 'DESPESAS EMPENHADAS (CONTROLE EMPENHO)',
+COLS = {'provr': 'PROVISAO RECEBIDA', 'provc': 'PROVISAO CONCEDIDA', 'destr': 'DESTAQUE RECEBIDO', 'destc': 'DESTAQUE CONCEDIDO', 'disp': 'CREDITO DISPONIVEL', 'indisp': 'CREDITO INDISPONIVEL', 'emp': 'DESPESAS EMPENHADAS (CONTROLE EMPENHO)',
         'aliq': 'DESPESAS EMPENHADAS A LIQUIDAR (CONTROLE EMP)', 'liq': 'DESPESAS LIQUIDADAS (CONTROLE EMPENHO)', 'pago': 'DESPESAS PAGAS (CONTROLE EMPENHO)'}
 
 def num(s):
@@ -28,8 +28,16 @@ def main(saida):
     iu, ipi, iac, ind, ine, imes = ia('UG Executora'), ia('PI'), ia('Ação Governo'), ia('Natureza Despesa Detalhada'), ia('NE CCor'), ia('Mês Lançamento')
     im = {k: H2.index(v) for k, v in COLS.items()}
     ag = {}
+    # a base traz o SALDO acumulado no fim de cada mês (não o movimento): a posição de hoje é só o mês mais recente
+    MES = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ']
+    meses = {l[imes] for l in L[h1 + 2:] if len(l) > imes and l[imes][:3] in MES}
+    ult = max(meses, key=lambda m: (m[-4:], MES.index(m[:3])))
+    # ações das UGs da SDR: guarda também as outras UGs que têm crédito dessas ações (ação 2000: só os PIs usados pelas nossas UGs)
+    acoes = {l[iac] for l in L[h1 + 2:] if len(l) > iac and l[iu] in UGS and l[iac] != '2000'}
+    pis2000 = {l[ipi].lstrip("'") for l in L[h1 + 2:] if len(l) > ipi and l[iu] in UGS and l[iac] == '2000'}
     for l in L[h1 + 2:]:
-        if len(l) <= max(im.values()) or l[iu] not in UGS: continue
+        if len(l) <= max(im.values()) or l[imes] != ult: continue
+        if not (l[iu] in UGS or l[iac] in acoes or (l[iac] == '2000' and l[ipi].lstrip("'") in pis2000)): continue
         k = (l[iu], l[ipi].lstrip("'"), l[iac], l[ind].lstrip("'"), l[ine].lstrip("'"))
         a = ag.setdefault(k, {c: 0.0 for c in COLS})
         for c, i in im.items(): a[c] += num(l[i])
@@ -41,7 +49,7 @@ def main(saida):
         try: ant = json.load(gzip.open(arq, 'rt', encoding='utf-8'))
         except Exception as e: print('exe_fotos: foto anterior ilegível', e)
     fotos = ant.get('fotos', {})
-    fotos[agora.strftime('%Y-%m-%d')] = {'hora': agora.strftime('%d/%m/%Y %H:%M'), 'linhas': linhas}
+    fotos[agora.strftime('%Y-%m-%d')] = {'hora': agora.strftime('%d/%m/%Y %H:%M'), 'posicao': ult, 'linhas': linhas}
     lim = (agora - timedelta(days=120)).strftime('%Y-%m-%d')
     fotos = {d: v for d, v in sorted(fotos.items()) if d >= lim}
     os.makedirs(os.path.join(saida, 'exe'), exist_ok=True)
