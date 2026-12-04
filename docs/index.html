@@ -9600,7 +9600,7 @@ function blocoBullets(id, titulo, dica, grupos, chaveFiltro, limite){
 
 // ---------- tabela de notas de empenho ----------
 // colunas da lista de notas: as MESMAS na tela, na Extração em PDF e na Extração em Excel (25/11/2026)
-const COLS_TXT = [{k:'ne', t:'Nota de empenho'}, {k:'ug', t:'UG', opc:1}, {k:'acao', t:'Ação', opc:1}, {k:'ptres', t:'PTRES', opc:1}, {k:'pi', t:'PI', opc:1}, {k:'nd', t:'ND', opc:1},
+const COLS_TXT = [{k:'ne', t:'Nota de empenho'}, {k:'ug', t:'UG', opc:1}, {k:'acao', t:'Ação', opc:1}, {k:'ptres', t:'PTRES', opc:1}, {k:'pi', t:'PI', opc:1}, {k:'nd', t:'ND', opc:1}, {k:'fonte', t:'Fonte', opc:1},
   {k:'favN', t:'Favorecido'}, {k:'proc', t:'Processo', opc:1}, {k:'desc', t:'Descrição', cls:'txt', opc:1}];
 const COLS_T = {
   exe: COLS_TXT.concat([{k:'emp', t:'Empenhado', n:1}, {k:'dispPI', t:'Disponível PTRES · PI · ND (UG)', n:1, sem:1}, {k:'aliq', t:'A liquidar', n:1}, {k:'liq', t:'Liquidado', n:1}, {k:'apagar', t:'Liq. a pagar', n:1}, {k:'pago', t:'Pago', n:1}]),
@@ -9641,10 +9641,10 @@ function linhasEmpenho(lista){
   const m = new Map(), nums = COLS_T[VISAO].filter(c => c.n && !c.sem).map(c => c.k);
   lista.filter(d => d.ne).forEach(d => {
     const ch = d.origem+'|'+d.ne;
-    if(!m.has(ch)) m.set(ch, {origem:d.origem, ne:d.ne, ug:d.ug, ugN:d.ugN, acao:d.acao, fav:d.fav, favN:d.favN, proc:d.proc, desc:d.desc, mod:d.modN, nds:new Set(), pis:new Set(), pts:new Set(), pns:new Set(), itens:[]});
-    const e = m.get(ch); e.nds.add(d.nd); if(d.ptres) e.pts.add(d.ptres); if(d.pi){ e.pis.add(d.pi); e.pns.add((d.ptres||'')+'|'+d.pi+'|'+(d.nd||'')); } e.itens.push(d);
+    if(!m.has(ch)) m.set(ch, {origem:d.origem, ne:d.ne, ug:d.ug, ugN:d.ugN, acao:d.acao, fav:d.fav, favN:d.favN, proc:d.proc, desc:d.desc, mod:d.modN, nds:new Set(), fts:new Set(), pis:new Set(), pts:new Set(), pns:new Set(), itens:[]});
+    const e = m.get(ch); e.nds.add(d.nd); if(d.fonte) e.fts.add(d.fonte); if(d.ptres) e.pts.add(d.ptres); if(d.pi){ e.pis.add(d.pi); e.pns.add((d.ptres||'')+'|'+d.pi+'|'+(d.nd||'')); } e.itens.push(d);
   });
-  return [...m.values()].map(e => { const t = somar(e.itens, VISAO); nums.forEach(k => e[k] = t[k]); e.nd = [...e.nds].filter(Boolean).join(', '); e.pi = [...e.pis].join(', '); e.piL = [...e.pis]; e.pnL = [...e.pns]; e.ptres = [...e.pts].join(', '); delete e.itens; delete e.pis; delete e.pns; delete e.pts; return e; })
+  return [...m.values()].map(e => { const t = somar(e.itens, VISAO); nums.forEach(k => e[k] = t[k]); e.nd = [...e.nds].filter(Boolean).join(', '); e.fonte = [...e.fts].join(', '); delete e.fts; e.pi = [...e.pis].join(', '); e.piL = [...e.pis]; e.pnL = [...e.pns]; e.ptres = [...e.pts].join(', '); delete e.itens; delete e.pis; delete e.pns; delete e.pts; return e; })
     .filter(e => nums.some(k => Math.abs(e[k])>0.004)).map(pxDispPI());
 }
 let LINHAS_TAB = [];
@@ -9689,7 +9689,7 @@ function baixarSitCSV(){
   baixarXlsx({titulo: 'Situação contábil', sub: 'Posição de '+rotMes(+SEL.mes), filtros: defs.map(x => x[1]), cab, linhas, fonte: 'Tesouro Gerencial', arquivo: 'situacao_contabil_'+rotMes(+SEL.mes).replace('/','-')});
 }
 let TAB_LIM = 0, TAB_TOTAL = 0, TAB_VIS = 0;
-const filtraBusca = l => BM.filtrar('ne', BUSCA, l, e => [e.ne,e.ug,e.ugN,e.acao,e.fav,e.favN,e.proc,e.desc,e.nd].join(' '));
+const filtraBusca = l => BM.filtrar('ne', BUSCA, l, e => [e.ne,e.ug,e.ugN,e.acao,e.fav,e.favN,e.proc,e.desc,e.nd,e.fonte].join(' '));
 function tabelaHTML(){
   const COLS = COLS_T[VISAO], nums = COLS.filter(c => c.n), txts = COLS.filter(c => !c.n);
   let l = filtraBusca(LINHAS_TAB);
@@ -9701,7 +9701,7 @@ function tabelaHTML(){
   const td = (e, c) => c.k==='ne' ? `<td class="ne" data-l="Nota de empenho" title="${esc(e.ne)}">${VISAO==='exerap' ? `<span class="tag ${e.origem==='RAP'?'rap':''}">${e.origem}</span> ` : ''}<b>${esc(neCurta(e.ne))}</b>${BM.tag('ne', e)}</td>`
     : c.k==='favN' ? `<td class="fav" data-l="Favorecido">${esc(e.favN)}<br><small>${esc(e.fav)}</small>${e.desc?`<span class="desc-mini">${esc(e.desc)}</span>`:''}</td>`
     : c.k==='ug' ? `<td class="opc" data-l="UG" title="${esc(e.ugN)}" style="white-space:nowrap">${esc(e.ug)}</td>`
-    : `<td class="${c.cls||''}${c.opc?' opc':''}" data-l="${c.t}"${/^(pi|nd|ptres)$/.test(c.k) ? ' style="white-space:nowrap"' : ''}>${esc(e[c.k])||'—'}</td>`;
+    : `<td class="${c.cls||''}${c.opc?' opc':''}" data-l="${c.t}"${/^(pi|nd|ptres|fonte)$/.test(c.k) ? ' style="white-space:nowrap"' : ''}>${esc(e[c.k])||'—'}</td>`;
   return `<table class="t"><thead><tr>${COLS.map(c => `<th class="${c.n?'num':''}${c.opc?' opc':''}" data-ord="${c.k}" aria-sort="${k===c.k?(dir>0?'ascending':'descending'):'none'}">${c.t}</th>`).join('')}</tr></thead>
     <tbody>${vis.map(e => `<tr>${txts.map(c => td(e, c)).join('')}
       ${nums.map(c => c.sem ? pxDispTd(e) : `<td class="num" data-l="${c.t}" title="${fmtBRL(+e[c.k]||0)}">${fmt2(e[c.k])}</td>`).join('')}</tr>`).join('')}</tbody>
