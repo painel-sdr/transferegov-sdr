@@ -1,0 +1,21 @@
+consulta 20230101-0331 pág 1 tentativa 1: The read operation timed out
+consulta 20230101-0331 pág 1 tentativa 2: The read operation timed out
+consulta 20230401-0630 pág 1 tentativa 1: Remote end closed connection without response
+consulta 20230401-0630 pág 1 tentativa 2: The read operation timed out
+consulta 20230401-0630 pág 1 tentativa 3: The read operation timed out
+consulta 20230701-0930 pág 1 tentativa 1: The read operation timed out
+consulta 20230701-0930 pág 1 tentativa 2: The read operation timed out
+consulta 20230701-0930 pág 1 tentativa 3: The read operation timed out
+consulta 20231001-1231: sem tempo, parou
+consulta 20240101-0331: sem tempo, parou
+consulta 20240401-0630: sem tempo, parou
+consulta 20240701-0930: sem tempo, parou
+consulta 20241001-1231: sem tempo, parou
+consulta 20250101-0331: sem tempo, parou
+consulta 20250401-0630: sem tempo, parou
+consulta 20250701-0930: sem tempo, parou
+consulta 20251001-1231: sem tempo, parou
+consulta 20260101-0331: sem tempo, parou
+consulta 20260401-0630: sem tempo, parou
+consulta 20260701-0930: sem tempo, parou
+consulta 20261001-1231: sem tempo, parou

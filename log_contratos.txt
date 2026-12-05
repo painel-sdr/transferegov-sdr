@@ -1,0 +1,7 @@
+  Base Contratos: 59 contratos · UGs citadas: 130010, 130122, 130126, 130128, 130129, 151889
+  na Base, entre os das 5 UGs: 73
+Contratos.gov.br: 240 contratos (0 das unidades, pela Base Contratos)
+Contratos.gov.br: página de 1 contrato(s) não abriu hoje · mantida a leitura anterior
+PNCP: 115 contratos do MAPA lidos · 0 achado(s) contrato por contrato · 0 com edital ligado
+Contratos.gov.br: ctr 240 · emp 2368 · fat 2527 · his 705 · ith 1584 · res 1451 · arq 847 · itn 703 · oco 1 · gar 92 · cro 3364 · pag 139 · 1113s
+Contratos.gov.br: campos das ocorrências ['arquivos', 'contrato_id', 'data', 'emailpreposto', 'id', 'notificapreposto', 'novasituacao', 'numero', 'numeroocorrencia', 'ocorrencia', 'situacao', 'usuario'] · das garantias ['contrato_id', 'id', 'tipo', 'valor', 'vencimento']

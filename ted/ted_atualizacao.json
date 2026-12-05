@@ -1,0 +1,40 @@
+{
+ "data_api": {
+  "data_ultima_atualizacao": "2026-12-05T06:00:57"
+ },
+ "gerado_em": "05/12/2026 13:10",
+ "teds": 241,
+ "por_situacao": {
+  "Enviado · APROVADO": 98,
+  "Recebido · APROVADO": 3,
+  "Enviado · EM_ELABORACAO": 7,
+  "Enviado · ENVIADO_ANALISE": 11,
+  "Enviado · REJEITADO": 102,
+  "Enviado · ANALISE_APROVADA": 11,
+  "Enviado · EM_ANALISE": 4,
+  "Enviado · EM_COMPLEMENTACAO": 5
+ },
+ "log": [
+  "/programas: 5912 registros",
+  "/programas-acoes-orcamentarias: 6690 registros",
+  "/planos-acao: 6723 registros",
+  "/termos-execucao: 5463 registros",
+  "/notas-credito: 12110 registros",
+  "/eventos: 19662 registros",
+  "/programacoes-financeiras: 19495 registros",
+  "/programacoes-financeiras-trf: 21790 registros",
+  "/planos-trabalho-cronogramas: 14829 registros",
+  "/planos-acao-analises: 6214 registros",
+  "/planos-acao-pareceres: 9071 registros",
+  "/planos-acao-metas: 24310 registros",
+  "TEDs no escopo das UGs da SDR: 241",
+  "gravou ted_planilha.csv · 241 linhas",
+  "gravou ted_notas_credito.csv · 183 linhas",
+  "gravou ted_eventos.csv · 325 linhas",
+  "gravou ted_programacoes.csv · 249 linhas",
+  "gravou ted_cronograma.csv · 292 linhas",
+  "gravou ted_analises_pareceres.csv · 506 linhas",
+  "gravou ted_metas.csv · 1128 linhas",
+  "gravou ted_programas.csv · 231 linhas"
+ ]
+}
