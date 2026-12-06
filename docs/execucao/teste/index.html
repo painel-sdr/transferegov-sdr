@@ -158,7 +158,7 @@ dl.dados dt{font-size:12.5px;color:var(--mudo)}dl.dados dd{margin:0;font-weight:
 #aviso.erro{background:var(--vermelho)}
 body.atualizando #bt-atualizar{opacity:.6;pointer-events:none}
 body.atualizando #bt-atualizar::after{content:'…'}
-body.atualizando #menu::before{content:'Atualizando com a base…';display:block;font-size:12px;font-weight:700;color:var(--ambar);background:var(--ambarbg);border-radius:8px;padding:6px 10px;margin-bottom:6px}
+body.atualizando #menu::before{content:'Sincronizando com a base…';display:block;font-size:12px;font-weight:700;color:var(--ambar);background:var(--ambarbg);border-radius:8px;padding:6px 10px;margin-bottom:6px}
 .rodape{font-size:12px;color:var(--mudo)}
 @media (max-width:760px){#tela{padding:16px 12px 50px}#menu{border-right:0;border-bottom:1px solid var(--linha)}}
 </style>
@@ -358,22 +358,65 @@ function montar(){
     if(!VIEW || !permitido(VIEW)) VIEW = {ADMIN: 'geral', CHEFE_ORCAMENTO: 'orcamento', ORCAMENTO: 'orcamento', EXECUTOR: 'fila'}[D.eu.perfil] || 'fila';
     desenhar();
 }
-function acao(o, ok, depois){
-  o.devolver = true; aviso('Salvando…'); document.body.classList.add('atualizando');
-  return chamar(o).then(function(r){
-    document.body.classList.remove('atualizando');
-    if(!r.ok){ aviso(r.msg || 'Não deu certo.', true); reativar(); return; }
-    aviso(typeof ok === 'function' ? ok(r) : ok); if(depois) depois(r);
-    if(r.parcial){
-      var pz = r.parcial.pedaco;
-      if(pz){ D.instrumentos = D.instrumentos.filter(function(i){ return pz.ids.indexOf(i.id) < 0; }).concat(pz.instrumentos); D.tesouro = D.tesouro.concat(pz.tesouro || []);
-        if(pz.previsao) D.previsao = D.previsao.filter(function(x){ return pz.ids.indexOf(x.instrumento_id) < 0; }).concat(pz.previsao); }
-      if(r.parcial.pagamentos) D.pagamentos = r.parcial.pagamentos; if(r.parcial.ddo) D.ddo = r.parcial.ddo;
-      ls(K_DADOS, D); montar(); return; }   // só o que mudou: atualiza na hora   // só os pagamentos mudaram: atualiza na hora
-    if(r.dados && r.dados.ok){ D = r.dados; ls(K_DADOS, r.dados); montar(); return; }   // base já veio na resposta
-    return carregar(false);
-  }).catch(function(e){ document.body.classList.remove('atualizando'); if(e.message !== 'sessão'){ aviso('Falha de conexão.', true); reativar(); } });
+/* 06/12/2026 · edição rápida: a tela muda na hora (otimista) e a gravação vai por trás, em fila.
+   Se o servidor recusar, avisa e recarrega a base para voltar ao que está gravado. */
+var FILA = [], RODANDO = false, RECARREGAR = false;
+function aplicarResposta(r){
+  if(r.parcial){
+    var pz = r.parcial.pedaco;
+    if(pz){ D.instrumentos = D.instrumentos.filter(function(i){ return pz.ids.indexOf(i.id) < 0; }).concat(pz.instrumentos); D.tesouro = D.tesouro.concat(pz.tesouro || []);
+      if(pz.previsao) D.previsao = D.previsao.filter(function(x){ return pz.ids.indexOf(x.instrumento_id) < 0; }).concat(pz.previsao); }
+    if(r.parcial.pagamentos) D.pagamentos = r.parcial.pagamentos; if(r.parcial.ddo) D.ddo = r.parcial.ddo;
+    ls(K_DADOS, D); montar(); return true; }
+  if(r.dados && r.dados.ok){ D = r.dados; ls(K_DADOS, r.dados); montar(); return true; }
+  return false;
 }
+function otimista(o){
+  var eu = D.eu.email, ag = new Date().toISOString().slice(0, 19), pg = function(id){ return D.pagamentos.filter(function(p){ return p.id === id; })[0]; }, x;
+  switch(o.acao){
+    case 'receber':
+      o._tmp = 'tmp' + Date.now(); D.pagamentos.push({id: o._tmp, instrumento_id: o.instrumento_id, competencia: o.competencia, processo_pagamento: o.processo, area_demandante: o.area, valor: o.valor, recebido_por: eu, recebido_em: ag, analista: o.analista || '', situacao: o.analista ? 'NO_ORCAMENTO' : 'RECEBIDO'}); return true;
+    case 'demanda':
+      var t = o.ne ? IX.tes[o.ne + '|' + inst(o.instrumento_id).ug] : null;
+      var c = {competencia: o.competencia, processo_pagamento: o.processo, area_demandante: o.area, valor: o.valor, ne: o.ne || '', recurso: t ? (t.tipo === 'RAP' ? 'RAP001' : 'EXE001') : '', fonte: t ? t.fonte : '', obs_orcamento: o.obs, orcamento_por: eu, orcamento_em: ag, situacao: o.saldoOk ? 'SALDO_OK' : 'REFORCO'};
+      x = o.id ? pg(o.id) : null;
+      if(x){ for(var k in c) x[k] = c[k]; if(!x.analista) x.analista = eu; } else { o._tmp = 'tmp' + Date.now(); c.id = o._tmp; c.instrumento_id = o.instrumento_id; c.analista = eu; D.pagamentos.push(c); }
+      return true;
+    case 'distribuirOrc': o.itens.forEach(function(it){ var y = pg(it.id); if(y){ y.analista = it.analista; if(!/^(REFORCO|DEVOLVIDO)$/.test(y.situacao)) y.situacao = 'NO_ORCAMENTO'; } }); return true;
+    case 'distribuir': o.itens.forEach(function(it){ var y = pg(it.id); if(y){ y.executor = it.executor; y.distribuido_por = eu; y.distribuido_em = ag; y.situacao = 'DISTRIBUIDO'; } }); return true;
+    case 'devolver': x = pg(o.id); if(!x) return false; x.situacao = x.analista ? 'DEVOLVIDO' : 'RECEBIDO'; x.executor = ''; x.motivo_devolucao = o.motivo; x.devolvido_por = eu; x.devolvido_em = ag; return true;
+    case 'pago': x = pg(o.id); if(!x) return false; x.processo_pagamento = o.processo; x.valor = o.valor; x.recurso = o.recurso; x.competencia = o.competencia || x.competencia; x.obs = o.obs; x.informado_por = eu; x.informado_em = ag; x.situacao = 'INFORMADO'; return true;
+    case 'desfazer': x = pg(o.id); if(!x) return false; x.informado_por = ''; x.informado_em = ''; x.situacao = 'DISTRIBUIDO'; return true;
+    case 'previsao': (o.itens || []).forEach(function(it){ var v = Math.abs(num(it.valor)), r = D.previsao.filter(function(q){ return q.instrumento_id === o.instrumento_id && q.competencia === it.competencia; })[0]; if(r) r.valor = v; else D.previsao.push({instrumento_id: o.instrumento_id, competencia: it.competencia, valor: v}); }); return true;
+    case 'instrumento': if(!(o.dados && o.dados.id)) return false; x = inst(o.dados.id); if(!x.id) return false; for(var f in o.dados) if(f !== 'cnpj') x[f] = o.dados[f]; return true;
+    case 'vincularNe': x = inst(o.instrumento_id); var ne = String(o.ne).toUpperCase(); if(!x.id || !IX.tes[ne + '|' + x.ug]) return false;   // NE ainda não está na tela: espera a resposta (precisa conferir CNPJ)
+      if((x.nes_vinculadas || []).indexOf(ne) < 0) (x.nes_vinculadas = x.nes_vinculadas || []).push(ne); x.nes_sugeridas = (x.nes_sugeridas || []).filter(function(n){ return n !== ne; }); return true;
+  }
+  return false;
+}
+function acao(o, ok, depois){
+  o.devolver = true;
+  var aplicou = false; try{ aplicou = !!D && otimista(o); }catch(e){ aplicou = false; }
+  if(aplicou){ montar(); aviso('✓ ' + (typeof ok === 'string' ? ok : 'Salvo.')); }
+  else aviso('Salvando…');
+  FILA.push({o: o, ok: ok, depois: depois, otim: aplicou}); rodarFila();
+}
+function rodarFila(){
+  if(RODANDO) return;
+  if(!FILA.length){ document.body.classList.remove('atualizando'); if(RECARREGAR){ RECARREGAR = false; carregar(false); } return; }
+  RODANDO = true; document.body.classList.add('atualizando');
+  var it = FILA.shift();
+  chamar(it.o).then(function(r){
+    RODANDO = false;
+    if(!r.ok){ aviso((it.otim ? 'Não gravou: ' : '') + (r.msg || 'Não deu certo.'), true); reativar(); if(it.otim) RECARREGAR = true; rodarFila(); return; }
+    if(it.o._tmp && r.id){ D.pagamentos.forEach(function(p){ if(p.id === it.o._tmp) p.id = r.id; }); FILA.forEach(function(f){ if(f.o.id === it.o._tmp) f.o.id = r.id; }); }
+    if(!it.otim) aviso(typeof it.ok === 'function' ? it.ok(r) : it.ok);
+    if(it.depois) it.depois(r);
+    if(!FILA.length){ if(!aplicarResposta(r)) RECARREGAR = true; }   // com a fila vazia, vale o que está gravado
+    rodarFila();
+  }).catch(function(e){ RODANDO = false; if(e.message !== 'sessão'){ aviso('Falha de conexão — a última alteração pode não ter gravado.', true); reativar(); RECARREGAR = true; } rodarFila(); });
+}
+window.addEventListener('beforeunload', function(e){ if(FILA.length || RODANDO){ e.preventDefault(); e.returnValue = 'Ainda gravando alterações.'; } });
 function reativar(){ [].forEach.call(document.querySelectorAll('#tela button[disabled]'), function(b){ b.disabled = false; }); }
 
 /* ---------- menu ---------- */

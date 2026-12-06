@@ -944,7 +944,7 @@ function registrarDemanda(u, p) {
   o.id = 'P' + Date.now().toString(36).toUpperCase(); o.analista = u.email;
   anexar('PAGAMENTOS', o);
   hist(u, p.saldoOk ? 'demanda · saldo confirmado' : (t ? 'demanda · reforço de NE' : 'demanda · sem NE, aguardando empenho'), o.id, p.processo + ' · ' + (t ? t.ne : 'sem NE'));
-  return { ok: true };
+  return { ok: true, id: o.id };
 }
 function distribuir(u, p) {
   if (u.perfil !== 'ADMIN') return { ok: false, msg: 'Só o coordenador e o chefe de divisão distribuem.' };
