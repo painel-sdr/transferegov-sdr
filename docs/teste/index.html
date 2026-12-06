@@ -9712,44 +9712,168 @@ function linhasEmpenho(lista){
 }
 let LINHAS_TAB = [];
 // ---------- filtro "Situação contábil": valor de cada situação marcada + a lista dos empenhos (ou do crédito sem empenho) ----------
-let SIT_LISTA = [];
+let SIT_LISTA = [], SIT_BASE = [], SIT_DEFS = [], SITF = {}, SITB = '';
+// filtros do bloco "Situação contábil selecionada" · [chave, rótulo, campo-lista, rótulo da opção]
+const SIT_FC = [['ug','UG','ugL'],['acao','Ação','acaoL'],['ptres','PTRES','ptresL'],['pi','PI','piL'],['fonte','Fonte','fonteL'],['rp','Resultado primário','rpL'],['fav','Favorecido','favL']];
+(function(){ const st = document.createElement('style'); st.textContent = `
+#sitBloco{padding:0;overflow:visible;border:0!important;border-radius:14px;box-shadow:0 2px 10px rgba(0,0,0,.06)}
+.sx-top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 20px;background:linear-gradient(90deg,#123d26,#1b6b3e);color:#fff;border-radius:14px 14px 0 0}
+.sx-top h3{margin:0;font-size:17px;font-weight:700;color:#fff}.sx-pill{background:#ffffff26;border:1px solid #ffffff55;border-radius:20px;padding:3px 12px;font-size:12.5px;font-weight:600;cursor:pointer;color:#fff;font-family:inherit}
+.sx-top .sx-bts{margin-left:auto;display:flex;gap:8px}.sx-bt{border:0;border-radius:9px;padding:8px 14px;font-weight:700;font-size:12.5px;color:#fff;cursor:pointer;font-family:inherit}.sx-bt.xl{background:#1f8a4c}.sx-bt.pdf{background:#a8321e}.sx-bt:hover{filter:brightness(1.1)}
+.sx-kp{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));border-bottom:1px solid #e3ebe5}
+.sx-kp>div{padding:12px 20px;border-right:1px solid #e3ebe5}.sx-kp small{display:block;font-size:11.5px;color:#5f6f65;font-weight:600}.sx-kp b{display:block;font-size:19px;font-weight:800;color:#14231b;white-space:nowrap}.sx-kp b.p{font-size:23px;color:#b3261e}.sx-kp em{font-style:normal;font-size:11px;color:#7b8790;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sx-fil{display:flex;gap:10px;padding:12px 20px;background:#f6f9f6;border-bottom:1px solid #e3ebe5;align-items:flex-end;flex-wrap:wrap}
+.sx-f{display:flex;flex-direction:column;gap:3px;min-width:130px;flex:1 1 130px;max-width:200px;position:relative}.sx-f label{font-size:11px;font-weight:700;color:#4a5a50}
+.sx-f.bus{max-width:300px;flex:2 1 220px}.sx-f input[type=search]{height:32px;border:1px solid #c9d6ce;border-radius:8px;padding:0 10px;font:inherit;font-size:12.5px}
+.sf-btn{height:32px;border:1px solid #c9d6ce;border-radius:8px;background:#fff;display:flex;align-items:center;justify-content:space-between;gap:6px;padding:0 10px;font:inherit;font-size:12.5px;color:#33453b;cursor:pointer;width:100%;text-align:left}
+.sf-btn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sf.on .sf-btn{border:2px solid #1b6b3e;background:#eef7f1;font-weight:700;color:#1b6b3e}
+.sf-pop{position:absolute;top:100%;left:0;margin-top:4px;width:300px;max-width:80vw;background:#fff;border:1px solid #c9d6ce;border-radius:12px;box-shadow:0 12px 28px rgba(0,0,0,.15);padding:8px;z-index:60}
+.sf-pop.dir{left:auto;right:0}.sf-pop input[type=search]{width:100%;box-sizing:border-box;border:1px solid #d5ded8;border-radius:8px;padding:6px 8px;font:inherit;font-size:12.5px;margin-bottom:4px}
+.sf-lista{max-height:260px;overflow:auto}.sf-lista label{display:flex;gap:8px;align-items:center;padding:4px 4px;font-size:12.5px;cursor:pointer;border-radius:6px}.sf-lista label:hover{background:#f2f7f3}
+.sf-lista label span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sf-lista label em{font-style:normal;color:#7b8790;font-size:11.5px;white-space:nowrap}
+.sf-ac{display:flex;gap:6px;justify-content:flex-end;padding-top:6px;border-top:1px solid #edf2ee;margin-top:4px}.sf-ac button{border:1px solid #c9d6ce;background:#fff;border-radius:7px;padding:4px 10px;font:inherit;font-size:12px;cursor:pointer}.sf-ac button[data-sfa=ok]{background:#1b6b3e;color:#fff;border-color:#1b6b3e}
+.sx-lim{border:0;background:none;color:#1b6b3e;font-weight:700;text-decoration:underline;cursor:pointer;font:inherit;font-size:12.5px;padding:0 0 8px}
+.sx-wrap{max-height:520px;overflow:auto}.sx-t{width:100%;border-collapse:collapse;font-size:12px}
+.sx-t th{position:sticky;top:0;background:#1b4d32;color:#fff;text-align:left;padding:8px 9px;font-weight:700;font-size:11.5px;white-space:nowrap;z-index:1}.sx-t th.n{text-align:right}
+.sx-t td{padding:7px 9px;border-bottom:1px solid #edf2ee;white-space:nowrap;vertical-align:top}.sx-t td.n{text-align:right;font-weight:700}.sx-t tr:nth-child(even) td{background:#fafcfa}
+.sx-t td.fv{white-space:normal;min-width:220px}.sx-t td.fv small{color:#7b8790;font-size:10.5px}.sx-t td.ds{white-space:normal;min-width:200px;max-width:340px;font-size:11.5px;color:#46554c}
+.sx-tag{display:inline-block;padding:1px 7px;border-radius:10px;font-size:10.5px;font-weight:700;background:#e1efe6;color:#1b6b3e}.sx-tag.rap{background:#e8e2f4;color:#5a3d91}.sx-tag.rp{background:#fff1dc;color:#9a5b00;margin:0 2px 2px 0}
+.sx-bar{height:4px;background:#f1e1df;border-radius:3px;margin-top:4px;width:100px;margin-left:auto}.sx-bar i{display:block;height:100%;background:#b3261e;border-radius:3px}
+.sx-t tfoot td{position:sticky;bottom:0;background:#123d26;color:#fff;font-weight:800}
+.sx-vz{padding:18px 20px;color:#5f6f65}
+`; document.head.appendChild(st); })();
 function blocoSituacao(lista){
-  const sel = selDe('sit'); if(!sel.length) return '';
-  const defs = [...SIT_CONT.exe, ...SIT_CONT.rap].filter(([k]) => sel.includes(k));
+  const sel = selDe('sit'); if(!sel.length){ SIT_BASE = []; SIT_LISTA = []; return ''; }
+  const defs = [...SIT_CONT.exe, ...SIT_CONT.rap].filter(([k]) => sel.includes(k)); SIT_DEFS = defs;
   const m = new Map();
   lista.forEach(d => {
     const ch = d.ne ? (d.origem||'')+'|'+d.ne : 'cred|'+d.ug+'|'+d.acao+'|'+(d.ptres||'');
-    if(!m.has(ch)) m.set(ch, {ne:d.ne || '(crédito sem empenho)', origem:d.origem||'', ug:d.ug, ugN:d.ugN, acao:d.acao, fav:d.fav, favN:d.favN, proc:d.proc, desc:d.desc || (d.ne ? '' : 'PTRES '+(d.ptres||'—')), v:{}});
+    if(!m.has(ch)) m.set(ch, {ne:d.ne || '(crédito sem empenho)', origem:d.origem||'', ug:d.ug, ugN:d.ugN, acao:d.acao, acaoN:d.acaoN, fav:d.fav, favN:d.favN, proc:d.proc, desc:d.desc || (d.ne ? '' : 'PTRES '+(d.ptres||'—')),
+      v:{}, S:{ptres:new Set(), pi:new Set(), fonte:new Set(), rp:new Set(), nd:new Set()}});
     const e = m.get(ch); defs.forEach(([k,,fn]) => e.v[k] = (e.v[k]||0) + (fn(d)||0));
+    if(defs.some(([,,fn]) => Math.abs(fn(d)||0) > 0.004)){ ['ptres','pi','fonte','rp','nd'].forEach(c => { if(d[c]) e.S[c].add(String(d[c])); }); }
   });
-  const L = [...m.values()].filter(e => defs.some(([k]) => Math.abs(e.v[k]) > 0.004)).sort((a,b) => (b.v[defs[0][0]]||0) - (a.v[defs[0][0]]||0));
-  SIT_LISTA = L;
-  const tot = Object.fromEntries(defs.map(([k]) => [k, L.reduce((a,e) => a + (e.v[k]||0), 0)]));
-  const vari = defs.length > 1, totL = e => defs.reduce((a,[k]) => a + (e.v[k]||0), 0), totG = defs.reduce((a,[k]) => a + tot[k], 0);
-  if(vari) L.sort((a,b) => totL(b) - totL(a));
-  const cards = defs.map(([k,nome]) => `<div class="card" style="padding:12px 16px;border-left:5px solid #1f6b3a"><div style="font-size:12.5px;font-weight:700;color:#3a4a55">${esc(nome)}</div>
-    <div style="font-size:24px;font-weight:700;color:#1f6b3a" title="${fmtBRL(tot[k])}">${fmtC(tot[k])}</div><div style="font-size:11.5px;color:#7b8790">${fmtBRL(tot[k])} · ${L.filter(e => Math.abs(e.v[k])>0.004).length.toLocaleString('pt-BR')} empenho(s)/linha(s)</div></div>`).join('')
-    + (vari ? `<div class="card" style="padding:12px 16px;border-left:5px solid #1f4e79;background:#eef4fa"><div style="font-size:12.5px;font-weight:700;color:#3a4a55">Total das situações marcadas</div>
-    <div style="font-size:24px;font-weight:700;color:#1f4e79" title="${fmtBRL(totG)}">${fmtC(totG)}</div><div style="font-size:11.5px;color:#7b8790">${fmtBRL(totG)} · ${L.length.toLocaleString('pt-BR')} empenho(s)/linha(s)</div></div>` : '');
-  const linhas = L.slice(0, 500).map(e => `<tr><td style="white-space:nowrap">${esc((e.origem && VISAO==='exerap' ? e.origem+' ' : '')+(e.ne.startsWith('(') ? e.ne : neCurta(e.ne)))}</td><td>${esc(e.ug)}</td><td>${esc(e.acao)}</td>
-    <td>${esc(e.favN||'')}${e.fav?' <small>('+esc(e.fav)+')</small>':''}</td><td style="max-width:360px;font-size:11.5px">${esc((e.desc||'').slice(0,160))}</td>
-    ${defs.map(([k]) => `<td style="text-align:right;white-space:nowrap">${Math.abs(e.v[k])>0.004 ? fmt2(e.v[k]) : '—'}</td>`).join('')}${vari ? `<td style="text-align:right;white-space:nowrap;font-weight:700;background:#eef4fa">${fmt2(totL(e))}</td>` : ''}</tr>`).join('');
-  return `<section class="card bloco" id="sitBloco" style="border:2px solid #1f6b3a">
-    <div class="tabela-topo"><h3>Situação contábil selecionada · ${esc(defs.map(x => x[1]).join(' + '))}</h3>
-      <div class="acoes"><button class="btn" id="bSitCSV">Extração em Excel</button></div></div>
-    <p class="dica" style="margin:2px 0 10px">Empenhos (e crédito ainda sem empenho) que têm valor em ${defs.length>1 ? 'alguma das situações marcadas' : 'situação marcada'}, com os demais filtros aplicados.</p>
-    <div style="display:grid;grid-template-columns:repeat(${Math.min(defs.length + (vari?1:0),4)},1fr);gap:10px;margin-bottom:12px">${cards}</div>
-    <div class="tabela-wrap" style="max-height:460px;overflow:auto"><table class="t"><thead><tr><th>Nota de empenho</th><th>UG</th><th>Ação</th><th>Favorecido</th><th>Descrição</th>${defs.map(([,n]) => `<th class="num">${esc(n)}</th>`).join('')}${vari ? '<th class="num">Total</th>' : ''}</tr></thead>
-    <tbody>${linhas || `<tr><td colspan="${5+defs.length+(vari?1:0)}">Nada nessa situação com os filtros escolhidos.</td></tr>`}</tbody>
-    <tfoot><tr><td colspan="5"><b>Total · ${L.length.toLocaleString('pt-BR')} linha(s)${L.length>500 ? ' (mostrando 500; o Excel traz todas)' : ''}</b></td>${defs.map(([k]) => `<td style="text-align:right;white-space:nowrap"><b>${fmt2(tot[k])}</b></td>`).join('')}${vari ? `<td style="text-align:right;white-space:nowrap"><b>${fmt2(totG)}</b></td>` : ''}</tr></tfoot></table></div>
-  </section>`;
+  SIT_BASE = [...m.values()].filter(e => defs.some(([k]) => Math.abs(e.v[k]) > 0.004)).map(e => {
+    ['ptres','pi','fonte','rp','nd'].forEach(c => e[c+'L'] = [...e.S[c]]); delete e.S;
+    e.ugL = [e.ug]; e.acaoL = [e.acao]; e.favL = [e.fav || e.favN || '(sem favorecido)']; e.tot = defs.reduce((a,[k]) => a + (e.v[k]||0), 0); return e; });
+  const rot = {}; SIT_BASE.forEach(e => { rot['ug|'+e.ug] = e.ug+(e.ugN ? ' · '+e.ugN : ''); rot['acao|'+e.acao] = e.acao+(e.acaoN ? ' · '+e.acaoN : ''); rot['fav|'+e.favL[0]] = (e.favN ? e.favN+' · ' : '')+(e.fav||''); });
+  window.__sitRot = rot;
+  // tira do filtro do bloco o que não existe mais na lista
+  SIT_FC.forEach(([k,,c]) => { if(SITF[k]){ const ex = new Set(SIT_BASE.flatMap(e => e[c])); SITF[k] = SITF[k].filter(v => ex.has(v)); } });
+  return `<section class="card bloco" id="sitBloco">${sitInner()}</section>`;
+}
+const sitRotOp = (k, v) => k==='rp' ? 'RP '+v : ((window.__sitRot||{})[k+'|'+v] || v);
+function sitFiltrada(exceto){
+  const b = SITB ? norm(SITB) : '';
+  return SIT_BASE.filter(e => SIT_FC.every(([k,,c]) => k===exceto || !(SITF[k]||[]).length || e[c].some(v => SITF[k].includes(v)))
+    && (!b || norm([e.ne,e.ug,e.ugN,e.acao,e.fav,e.favN,e.proc,e.desc,e.ptresL.join(' '),e.piL.join(' '),e.fonteL.join(' ')].join(' ')).includes(b)));
+}
+function sitInner(){
+  const defs = SIT_DEFS, vari = defs.length > 1, exr = VISAO==='exerap';
+  const L = sitFiltrada().sort((a,b) => b.tot - a.tot); SIT_LISTA = L;
+  const tot = Object.fromEntries(defs.map(([k]) => [k, L.reduce((a,e) => a + (e.v[k]||0), 0)])), totG = L.reduce((a,e) => a + e.tot, 0);
+  const mx = Math.max(0, ...L.map(e => Math.abs(e.tot)));
+  // resumo
+  const ugs = new Set(L.map(e => e.ug)).size, favs = new Map(); L.forEach(e => favs.set(e.favL[0], (favs.get(e.favL[0])||0) + e.tot));
+  const fTop = [...favs.entries()].sort((a,b) => b[1]-a[1])[0], maior = L[0];
+  const fon = new Map(); L.forEach(e => { const k = e.fonteL.join(', ') || '(sem fonte)'; fon.set(k, (fon.get(k)||0) + e.tot); }); const fonTop = [...fon.entries()].sort((a,b) => b[1]-a[1])[0];
+  const pctS = (v, t) => t ? (v/t*100).toLocaleString('pt-BR', {maximumFractionDigits:1})+'%' : '';
+  const kp = defs.map(([k,n]) => `<div><small>${esc(n)}</small><b class="p" title="${fmtBRL(tot[k])}">R$ ${fmtC(tot[k])}</b><em>${fmtBRL(tot[k])}</em></div>`).join('')
+    + (vari ? `<div><small>Total das situações</small><b class="p" title="${fmtBRL(totG)}">R$ ${fmtC(totG)}</b><em>${fmtBRL(totG)}</em></div>` : '')
+    + `<div><small>Notas de empenho</small><b>${L.length.toLocaleString('pt-BR')}</b><em>em ${ugs} UG${ugs===1?'':'s'}</em></div>`
+    + `<div><small>Favorecidos</small><b>${favs.size.toLocaleString('pt-BR')}</b><em title="${esc(fTop ? sitRotOp('fav', fTop[0]) : '')}">${fTop ? 'maior: '+esc(sitRotOp('fav', fTop[0]).split(' · ')[0].slice(0,38))+' · '+pctS(fTop[1], totG) : '—'}</em></div>`
+    + `<div><small>Maior nota</small><b title="${maior ? fmtBRL(maior.tot) : ''}">${maior ? fmtC(maior.tot) : '—'}</b><em>${maior ? esc(maior.ne)+' · '+esc(maior.ug) : ''}</em></div>`
+    + `<div><small>Fonte principal</small><b>${fonTop ? esc(fonTop[0].split(', ')[0]) : '—'}</b><em>${fonTop ? pctS(fonTop[1], totG)+' do valor' : ''}</em></div>`;
+  const filA = SIT_FC.some(([k]) => (SITF[k]||[]).length) || SITB;
+  const fil = `<div class="sx-f bus"><label>Buscar</label><input type="search" id="sxBusca" placeholder="NE, favorecido, CNPJ, processo, PI…" value="${esc(SITB)}"></div>`
+    + SIT_FC.map(([k,r]) => { const s = SITF[k]||[], t = !s.length ? 'Todos' : s.length===1 ? sitRotOp(k, s[0]) : s.length+' selecionados';
+      return `<div class="sx-f"><label>${r}</label><div class="sf ${s.length?'on':''}" data-sf="${k}"><button type="button" class="sf-btn" title="${esc(s.map(v => sitRotOp(k, v)).join(', ') || 'Todos')}"><span>${esc(t)}</span><i>▾</i></button><div class="sf-pop" hidden></div></div></div>`; }).join('')
+    + (filA ? '<button type="button" class="sx-lim" id="sxLim">Limpar filtros</button>' : '');
+  const cols = (exr ? ['Origem'] : []).concat(['Nota de empenho','UG','Ação','PTRES','PI','Fonte','RP','ND','Favorecido','Descrição / processo']);
+  const lst = a => a.length ? a.map(esc).join('<br>') : '—';
+  const linhas = L.slice(0, 500).map(e => `<tr>${exr ? `<td><span class="sx-tag ${e.origem==='RAP'?'rap':''}">${esc(e.origem || '—')}</span></td>` : ''}<td><b>${esc(e.ne)}</b></td><td title="${esc(e.ugN||'')}">${esc(e.ug)}</td><td title="${esc(e.acaoN||'')}">${esc(e.acao)}</td>
+    <td>${lst(e.ptresL)}</td><td>${lst(e.piL)}</td><td>${lst(e.fonteL)}</td><td>${e.rpL.length ? e.rpL.map(v => `<span class="sx-tag rp">RP ${esc(v)}</span>`).join('') : '—'}</td><td>${lst(e.ndL)}</td>
+    <td class="fv">${esc(e.favN||'')}${e.fav ? ` <small>${esc(e.fav)}</small>` : ''}</td><td class="ds">${esc((e.desc||'').slice(0,180))}${e.proc ? `<br><small>${esc(e.proc)}</small>` : ''}</td>
+    ${defs.map(([k], i) => `<td class="n" title="${fmtBRL(e.v[k]||0)}">${Math.abs(e.v[k])>0.004 ? fmt2(e.v[k]) : '—'}${!vari && i===0 ? `<div class="sx-bar"><i style="width:${(mx ? Math.abs(e.tot)/mx*100 : 0).toFixed(1)}%"></i></div>` : ''}</td>`).join('')}
+    ${vari ? `<td class="n" style="background:#eef4fa" title="${fmtBRL(e.tot)}">${fmt2(e.tot)}<div class="sx-bar"><i style="width:${(mx ? Math.abs(e.tot)/mx*100 : 0).toFixed(1)}%"></i></div></td>` : ''}</tr>`).join('');
+  return `<div class="sx-top"><h3>Situação contábil selecionada</h3>${defs.map(([k,n]) => `<button type="button" class="sx-pill" data-sxtira="${k}" title="Tirar ${esc(n)}">${esc(n)} ✕</button>`).join('')}
+      <div class="sx-bts"><button type="button" class="sx-bt xl" id="bSitCSV">⬇ Extração em Excel</button><button type="button" class="sx-bt pdf" id="bSitPDF">⬇ Extração em PDF</button></div></div>
+    <div class="sx-kp">${kp}</div>
+    <div class="sx-fil">${fil}</div>
+    ${L.length ? `<div class="sx-wrap"><table class="sx-t"><thead><tr>${cols.map(c => `<th>${c}</th>`).join('')}${defs.map(([,n]) => `<th class="n">${esc(n)}</th>`).join('')}${vari ? '<th class="n">Total</th>' : ''}</tr></thead>
+    <tbody>${linhas}</tbody>
+    <tfoot><tr><td colspan="${cols.length}">Total · ${L.length.toLocaleString('pt-BR')} nota(s)${L.length>500 ? ' (mostrando 500; Excel e PDF trazem todas)' : ''}${filA ? ' · com os filtros do bloco' : ''}</td>${defs.map(([k]) => `<td class="n" title="${fmtBRL(tot[k])}">${fmt2(tot[k])}</td>`).join('')}${vari ? `<td class="n">${fmt2(totG)}</td>` : ''}</tr></tfoot></table></div>`
+      : `<div class="sx-vz">Nada nessa situação com os filtros escolhidos.</div>`}`;
+}
+function sitRedesenhar(foco){
+  const sb = document.getElementById('sitBloco'); if(!sb) return;
+  sb.innerHTML = sitInner(); sitLigar();
+  if(foco){ const i = document.getElementById('sxBusca'); if(i){ i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
+}
+function sitLigar(){
+  const sb = document.getElementById('sitBloco'); if(!sb) return;
+  const bx = document.getElementById('bSitCSV'); if(bx) bx.onclick = baixarSitCSV;
+  const bp = document.getElementById('bSitPDF'); if(bp) bp.onclick = baixarSitPDF;
+  const bl = document.getElementById('sxLim'); if(bl) bl.onclick = () => { SITF = {}; SITB = ''; sitRedesenhar(); };
+  const bu = document.getElementById('sxBusca'); if(bu){ let tm; bu.oninput = () => { clearTimeout(tm); tm = setTimeout(() => { SITB = bu.value; sitRedesenhar(true); }, 250); }; }
+  sb.querySelectorAll('[data-sxtira]').forEach(b => b.onclick = () => definirSel('sit', selDe('sit').filter(v => v !== b.dataset.sxtira)));
+}
+function sitAbrirPop(box){
+  document.querySelectorAll('.sf-pop').forEach(p => { if(p.parentElement !== box) p.hidden = true; });
+  const k = box.dataset.sf, c = SIT_FC.find(x => x[0]===k)[2], pop = box.querySelector('.sf-pop'), s = new Set(SITF[k]||[]);
+  const m = new Map(); sitFiltrada(k).forEach(e => e[c].forEach(v => m.set(v, (m.get(v)||0) + e.tot)));
+  s.forEach(v => { if(!m.has(v)) m.set(v, 0); });
+  const ops = [...m.entries()].sort((a,b) => b[1]-a[1]);
+  pop.innerHTML = `<input type="search" placeholder="Buscar…"><div class="sf-lista">${ops.map(([v,t]) => `<label data-txt="${esc(norm(sitRotOp(k, v)))}"><input type="checkbox" value="${esc(v)}" ${s.has(v)?'checked':''}><span title="${esc(sitRotOp(k, v))}">${esc(sitRotOp(k, v))}</span><em title="${fmtBRL(t)}">${fmtC(t)}</em></label>`).join('') || '<p style="margin:6px;color:#7b8790">Sem opções</p>'}</div>
+    <div class="sf-ac"><button type="button" data-sfa="limpar">Limpar</button><button type="button" data-sfa="ok">OK</button></div>`;
+  pop.hidden = false; pop.classList.remove('dir');
+  if(pop.getBoundingClientRect().right > document.documentElement.clientWidth - 8) pop.classList.add('dir');
+  pop.querySelector('input[type=search]').focus({preventScroll:true});
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('.sf-btn');
+  if(b){ const box = b.parentElement, p = box.querySelector('.sf-pop');
+    if(!p.hidden){ sitRedesenhar(); return; }
+    if([...document.querySelectorAll('.sf-pop')].some(x => !x.hidden)){ const k = box.dataset.sf; sitRedesenhar(); const nb = document.querySelector('.sf[data-sf="'+k+'"]'); if(nb) sitAbrirPop(nb); return; }
+    sitAbrirPop(box); return; }
+  const a = e.target.closest('[data-sfa]');
+  if(a){ const k = a.closest('.sf').dataset.sf; if(a.dataset.sfa==='limpar'){ SITF[k] = []; } sitRedesenhar(); return; }
+  if(e.target.closest('.sf-pop')) return;
+  if(!e.target.closest('.sf')){ const ab = [...document.querySelectorAll('.sf-pop')].some(p => !p.hidden); if(ab) sitRedesenhar(); }
+});
+document.addEventListener('change', e => {
+  if(!e.target.matches('.sf-lista input')) return;
+  const k = e.target.closest('.sf').dataset.sf, s = new Set(SITF[k]||[]);
+  e.target.checked ? s.add(e.target.value) : s.delete(e.target.value); SITF[k] = [...s];
+});
+document.addEventListener('input', e => {
+  if(!e.target.matches('.sf-pop input[type=search]')) return;
+  const q = norm(e.target.value); e.target.nextElementSibling.querySelectorAll('label').forEach(l => l.hidden = !!q && !l.dataset.txt.includes(q));
+});
+document.addEventListener('keydown', e => { if(e.key==='Escape' && [...document.querySelectorAll('.sf-pop')].some(p => !p.hidden)) sitRedesenhar(); });
+function sitExport(){
+  const defs = SIT_DEFS, vari = defs.length > 1, exr = VISAO==='exerap';
+  const cab = (exr ? ['Origem'] : []).concat(['Nota de empenho','UG','UG nome','Ação','PTRES','PI','Fonte','Resultado primário','ND','Favorecido','Favorecido nome','Processo','Descrição']);
+  const linhas = SIT_LISTA.map(e => (exr ? [e.origem] : []).concat([e.ne, e.ug, e.ugN, e.acao, e.ptresL.join(', '), e.piL.join(', '), e.fonteL.join(', '), e.rpL.join(', '), e.ndL.join(', '), e.fav, e.favN, e.proc, e.desc].map(v => v ?? '')));
+  const filtros = defs.map(x => x[1]).concat(SIT_FC.filter(([k]) => (SITF[k]||[]).length).map(([k,r]) => r+': '+SITF[k].map(v => sitRotOp(k, v)).join(', ')));
+  if(SITB) filtros.push('Busca: '+SITB);
+  FILTROS.filter(f => f.k!=='mes' && f.k!=='sit' && selDe(f.k).length).forEach(f => filtros.push(f.rot+': '+selDe(f.k).map(v => rotuloValor(f, v)).join(', ')));
+  const arq = 'situacao_contabil_'+({exe:'EXE',rap:'RAP',exerap:'EXE-RAP'}[VISAO]||'')+'_'+rotMes(+SEL.mes).replace('/','-');
+  return {defs, vari, cab, linhas, filtros, arq, titulo: 'Situação contábil · '+defs.map(x => x[1]).join(' + ')+' · '+(CFG[VISAO] ? CFG[VISAO].nome : '')};
 }
 function baixarSitCSV(){
-  const defs = [...SIT_CONT.exe, ...SIT_CONT.rap].filter(([k]) => selDe('sit').includes(k));
-  const vari = defs.length > 1;
-  const cab = ['Origem','Nota de empenho','UG','UG nome','Ação','Favorecido','Favorecido nome','Processo','Descrição'].map(t => ({t})).concat(defs.map(x => ({t:x[1], n:true}))).concat(vari ? [{t:'Total', n:true}] : []);
-  const linhas = SIT_LISTA.map(e => [e.origem,e.ne,e.ug,e.ugN,e.acao,e.fav,e.favN,e.proc,e.desc].map(v => v ?? '').concat(defs.map(([k]) => +e.v[k]||0)).concat(vari ? [defs.reduce((a,[k]) => a + (e.v[k]||0), 0)] : []));
-  baixarXlsx({titulo: 'Situação contábil', sub: 'Posição de '+rotMes(+SEL.mes), filtros: defs.map(x => x[1]), cab, linhas, fonte: 'Tesouro Gerencial', arquivo: 'situacao_contabil_'+rotMes(+SEL.mes).replace('/','-')});
+  const o = sitExport();
+  const cab = o.cab.map(t => ({t})).concat(o.defs.map(x => ({t:x[1], n:true}))).concat(o.vari ? [{t:'Total', n:true}] : []);
+  const linhas = o.linhas.map((l, i) => { const e = SIT_LISTA[i]; return l.concat(o.defs.map(([k]) => +e.v[k]||0)).concat(o.vari ? [e.tot] : []); });
+  baixarXlsx({titulo: o.titulo, sub: 'Posição de '+rotMes(+SEL.mes), filtros: o.filtros, cab, linhas, fonte: 'Tesouro Gerencial', arquivo: o.arq});
+}
+function baixarSitPDF(){
+  const o = sitExport(), exr = VISAO==='exerap';
+  const so = exr ? [0,1,2,4,5,6,7,8,9,11] : [0,1,3,4,5,6,7,8,10];   // no PDF: sem nome da UG, CNPJ, processo e descrição (cabe na folha)
+  const cab = so.map(i => ({t:o.cab[i], nw:1})).concat(o.defs.map(x => ({t:x[1], n:1}))).concat(o.vari ? [{t:'Total', n:1}] : []);
+  const linhas = o.linhas.map((l, i) => { const e = SIT_LISTA[i]; return so.map(j => l[j]).concat(o.defs.map(([k]) => fmt2(+e.v[k]||0))).concat(o.vari ? [fmt2(e.tot)] : []); });
+  const tot = ['Total'].concat(so.slice(1).map(() => '')).concat(o.defs.map(([k]) => fmt2(SIT_LISTA.reduce((a,e) => a + (e.v[k]||0), 0)))).concat(o.vari ? [fmt2(SIT_LISTA.reduce((a,e) => a + e.tot, 0))] : []);
+  abrirPDF(documentoPDF({titulo: o.titulo, sub: 'Posição de '+rotMes(+SEL.mes)+' · Tesouro Gerencial', filtros: o.filtros, cab, linhas, tot, total: o.linhas.length, arquivo: o.arq}), o.arq);
 }
 let TAB_LIM = 0, TAB_TOTAL = 0, TAB_VIS = 0;
 const filtraBusca = l => BM.filtrar('ne', BUSCA, l, e => [e.ne,e.ug,e.ugN,e.acao,e.fav,e.favN,e.proc,e.desc,e.nd,e.fonte].join(' '));
@@ -10801,10 +10925,9 @@ function atualizar(){
   busca.oninput = () => { BUSCA = busca.value; TAB_LIM = 0; desenharTabela(); };
   document.getElementById('bCSV').onclick = baixarCSV;
   document.getElementById('bPDF').onclick = baixarPDF;
-  const bs = document.getElementById('bSitCSV'); if(bs) bs.onclick = baixarSitCSV;
   c.querySelectorAll('[data-ppfin]').forEach(b => b.onclick = () => { const [k, v] = b.dataset.ppfin.split('|'); alternar(k, v); });
   c.querySelectorAll('[data-pxsit]').forEach(b => b.onclick = () => { const k = b.dataset.pxsit, s0 = selDe('sit'); window.__pxSitIr = 1; definirSel('sit', (s0.length===1 && s0[0]===k) ? [] : [k]); });
-  { const sb = document.getElementById('sitBloco'), ph = document.getElementById('pxSitAqui'); if(sb && ph) ph.replaceWith(sb);
+  { const sb = document.getElementById('sitBloco'), ph = document.getElementById('pxSitAqui'); if(sb && ph) ph.replaceWith(sb); sitLigar();
     if(window.__pxSitIr){ window.__pxSitIr = 0; if(sb) setTimeout(() => sb.scrollIntoView({behavior:'smooth', block:'start'}), 150); } }
   c.querySelectorAll('[data-ppfexp]').forEach(b => b.onclick = () => { PPF.exp[VISAO] = b.dataset.ppfexp; atualizar(); });
   c.querySelectorAll('[data-ppftab]').forEach(b => b.onclick = () => ppfAbrirTab(+b.dataset.ppftab));
