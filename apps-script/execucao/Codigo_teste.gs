@@ -300,10 +300,11 @@ function lerExeMensal(txt, porNe) {
     const t = porNe[x.k] || (porNe[x.k] = novos[x.k] = { ne: x.ne, tipo: 'EXE', ug: x.ug, processo: g(r, ix.proc), favorecido: favComDoc(r, ix.favC),
       acao: g(r, ix.acao), fonte: g(r, ix.fonte), pi: g(r, ix.pi), nd: g(r, ix.nd), desc_nd: ix.nd >= 0 ? g(r, ix.nd + 1) : '', empenhado: 0, liquidado: 0, em_liquidacao: 0, pago: 0, saldo: 0,
       po: ((ix.po >= 0 ? g(r, ix.po) : (ix.pi > 1 ? g(r, ix.pi - 2) : '')).match(/^\d{4}/) || [''])[0] });   // PO: coluna própria ou duas antes do PI (como no Painel SDR)
-    t.empenhado += emp; t.liquidado += liq; t.pago += pago; t.saldo += Math.max(0, emp - pago);
+    t.empenhado += emp; t.liquidado += liq; t.pago += pago;   // saldo: calculado no fim, com a NE somada (as linhas vêm quebradas por ND/mês)
     ['processo', 'acao', 'fonte', 'pi', 'nd'].forEach(c => { if (!t[c]) t[c] = g(r, ix[{ processo: 'proc' }[c] || c]); });
     cont++;
   });
+  Object.keys(novos).forEach(k => { const t = novos[k]; t.saldo = Math.round(Math.max(0, t.empenhado - t.liquidado) * 100) / 100; });   // 06/12/2026: saldo = a liquidar (empenhado − liquidado); antes somava empenhado − pago linha a linha e dava o empenhado inteiro
   return cont;
 }
 function lerRapMensal(txt, porNe) {
