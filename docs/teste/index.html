@@ -11897,9 +11897,20 @@ const LIVROS = {manualp:['Manual do Painel SDR 2026','o que é cada menu, o que 
 function desenharLivro(tela){ const [t, s, pg, pdf] = LIVROS[tela], base = /\/teste\//.test(location.pathname) ? '../livros/' : 'livros/';
   document.getElementById('v-extra').innerHTML = `<div class="vx-top"><div><h1>${esc(t)}</h1><small>${esc(s)}</small></div><div><a class="vx-btn" style="text-decoration:none;display:inline-block;background:#fff;color:#155a30" href="${base}${pdf}" download>⬇ Baixar PDF</a> <a class="vx-btn" style="text-decoration:none;display:inline-block;background:#fff;color:#155a30" href="${base}${pg}" target="_blank" rel="noopener">Abrir em tela cheia ↗</a></div></div>
     <div class="vx-card" style="margin-top:14px;padding:0;overflow:hidden;border-radius:14px"><iframe src="${base}${pg}?v=${Date.now()}" title="${esc(t)}" style="display:block;width:100%;height:calc(100vh - 170px);min-height:560px;border:0"></iframe></div>`; }
+let VMAT_ABA = 'pass';
 function desenharViagMat(){
-  document.getElementById('v-extra').innerHTML = `<div class="vx-top"><div><h1>Material de apoio · Viagens</h1><small>Passaporte do Usuário SCDP · regras de diárias, passagens e prestação de contas</small></div><div><a class="vx-btn" style="text-decoration:none;display:inline-block;background:#fff;color:#155a30" href="cartilhas/passaporte-usuario-scdp.pdf" download="Passaporte_do_Usuario_SCDP.pdf">⬇ Baixar PDF</a> <a class="vx-btn" style="text-decoration:none;display:inline-block;background:#fff;color:#155a30" href="cartilha-scdp.html" target="_blank" rel="noopener">Abrir em tela cheia ↗</a></div></div>
-    <div class="vx-card" style="margin-top:14px;padding:0;overflow:hidden;border-radius:14px"><iframe src="../cartilha-scdp.html" title="Passaporte do Usuário SCDP" style="display:block;width:100%;height:calc(100vh - 170px);min-height:560px;border:0"></iframe></div>`; }
+  const base = /\/teste\//.test(location.pathname) ? '../' : '', A = VMAT_ABA;
+  const ABAS = {pass:['Passaporte do usuário','Passaporte do Usuário SCDP · regras de diárias, passagens e prestação de contas', 'cartilha-scdp.html', 'cartilhas/passaporte-usuario-scdp.pdf', 'Passaporte_do_Usuario_SCDP.pdf'],
+    guia:['Guia atualizado (PDF)','Cartilha de Orientação · Diárias e Passagens (SCDP)', 'cartilhas/guia-scdp-diarias-passagens.pdf', 'cartilhas/guia-scdp-diarias-passagens.pdf', 'Cartilha_SCDP_Diarias_e_Passagens.pdf'],
+    facil:['Guia fácil (interativo)','Guia Fácil do SCDP · Diárias e Passagens · passo a passo para consultar na hora', 'guia-facil-scdp.html', '', '']};
+  const [t, sub, pg, pdf, nome] = ABAS[A] || ABAS.pass, bt = 'text-decoration:none;display:inline-block;background:#fff;color:#155a30';
+  const tabs = Object.entries(ABAS).map(([k, x]) => `<button type="button" data-vmat="${k}" style="border:1px solid ${k===A?'#155a30':'#c9d6ce'};background:${k===A?'#155a30':'#fff'};color:${k===A?'#fff':'#155a30'};border-radius:999px;padding:7px 16px;font:inherit;font-size:13px;font-weight:700;cursor:pointer">${esc(x[0])}</button>`).join('');
+  const el = document.getElementById('v-extra');
+  el.innerHTML = `<div class="vx-top"><div><h1>Material de apoio · ${esc(t)}</h1><small>${esc(sub)}</small></div><div>${pdf ? `<a class="vx-btn" style="${bt}" href="${base}${pdf}" download="${nome}">⬇ Baixar PDF</a> ` : ''}<a class="vx-btn" style="${bt}" href="${base}${pg}" target="_blank" rel="noopener">Abrir em tela cheia ↗</a></div></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">${tabs}</div>
+    <div class="vx-card" style="margin-top:12px;padding:0;overflow:hidden;border-radius:14px"><iframe src="${base}${pg}" title="${esc(t)}" style="display:block;width:100%;height:calc(100vh - 210px);min-height:560px;border:0"></iframe></div>`;
+  el.querySelectorAll('[data-vmat]').forEach(b => b.onclick = () => { VMAT_ABA = b.dataset.vmat; desenharViagMat(); });
+}
 function desenharConstr(tela){ const [t, s] = TELAS_CONSTR[tela];
   document.getElementById('v-extra').innerHTML = `<div class="vx-top"><div><h1>${esc(t)}</h1><small>${esc(s)}</small></div></div>
     <div class="vx-card" style="margin-top:16px;text-align:center;padding:40px 20px"><div style="font-size:40px">🚧</div><h2 style="margin:8px 0 4px;color:#155a30">Em construção</h2><p style="color:#5f6f66;margin:0">Esta página será montada a partir das orientações da equipe.</p></div>`; }
@@ -15399,7 +15410,7 @@ async function ir(tela, sel){
   if(!podeTela(tela)){ if(IR_N > 0 || tela !== 'visao') avisoBloqueio(); const alvo = primeiraLiberada(); if(alvo === tela) return; tela = alvo; }
   IR_N++;
   { const vx = document.getElementById('v-extra'); if(vx) vx.hidden = true; }
-  if(tela==='indic' || tela==='metodo' || tela==='assist' || tela==='relinst' || tela==='relctr' || tela==='relgest' || tela==='invceplac' || tela==='portmapa' || tela==='acoessdr' || tela==='viagmat' || tela==='manualp' || tela==='apresp' || tela==='idtru' || tela==='captacao' || tela==='cronorc' || tela==='cronparc' || /^alerta/.test(tela) || TELAS_CONSTR[tela]){ fecharMS(); VISAO = 'menu'; telaExtra(tela); if(tela==='relinst' && sel && sel.nr) riAbrir(sel.nr); if(tela==='relctr' && sel && sel.id) rcAbrir(sel.id); if(tela==='invceplac'){ if(sel && sel.aba) CEP.aba = sel.aba; desenharInvCep(); } return; }   // a barra lateral substitui a página de MENU: o painel abre na Visão geral
+  if(tela==='indic' || tela==='metodo' || tela==='assist' || tela==='relinst' || tela==='relctr' || tela==='relgest' || tela==='invceplac' || tela==='portmapa' || tela==='acoessdr' || tela==='viagmat' || tela==='manualp' || tela==='apresp' || tela==='idtru' || tela==='captacao' || tela==='cronorc' || tela==='cronparc' || /^alerta/.test(tela) || TELAS_CONSTR[tela]){ fecharMS(); VISAO = 'menu'; if(tela==='viagmat') VMAT_ABA = (sel && sel.aba) || VMAT_ABA || 'pass'; telaExtra(tela); if(tela==='relinst' && sel && sel.nr) riAbrir(sel.nr); if(tela==='relctr' && sel && sel.id) rcAbrir(sel.id); if(tela==='invceplac'){ if(sel && sel.aba) CEP.aba = sel.aba; desenharInvCep(); } return; }   // a barra lateral substitui a página de MENU: o painel abre na Visão geral
   if(TELAS_ANTIGAS.includes(tela)){
     marcarHash(tela);
     fecharMS(); VISAO = 'menu'; abrirAntiga(tela, sel); return;
@@ -16132,7 +16143,7 @@ function preCarregar(){
     ['', [['visao','▦','Visão geral']]],
     ['GESTÃO CONTRATUAL', [['contratos','📑','Base Contratos (CEPLAC)',[['base','Base Contratos'],['vig','Inventário · vigentes'],['desp','Despesas previstas'],['conf','Conferência de Contratos'],['enc','Encerrar no Compras'],['sem','NEs sem contrato']]],['ctrsdr','📄','Contratos SDR'],['relat','🧾','Relatórios',[['ctr','Por contrato'],['mensal','Mensal'],['trimestral','Trimestral'],['semestral','Semestral'],['anual','Anual']]],['alertactr','🔔','Alerta Contratos']]],
     ['ORÇAMENTO E FINANÇAS', [['orcacao','🏛','Orçamento por ações'],['exe','$','Financeiro EXE'],['rap','⏱','Financeiro RAP'],['exerap','⇄','EXE + RAP'],['_relorc','📊','Relatório de gestão orçamentária e financeira'],['cronorc','📅','Cronograma orçamentário'],['alertaorc','🔔','Alerta Orç & Fin']]],
-    ['VIAGENS ✈ (Em atualização)', [['viag','✈','Viagens SDR'],['_viagag','🗓','Agenda de viagens'],['_viaggas','🧾','Gastos das viagens'],['_viagtes','🏛','Empenhos de viagem (Tesouro)'],['_viagpc','📑','Prestação de contas'],['_viagteto','💰','Controle de teto'],['_relviag','📊','Relatório de gestão de viagens'],['viagmat','📘','Material de apoio'],['viagalerta','🔔','Alerta viagens']]],
+    ['VIAGENS ✈ (Em atualização)', [['viag','✈','Viagens SDR'],['_viagag','🗓','Agenda de viagens'],['_viaggas','🧾','Gastos das viagens'],['_viagtes','🏛','Empenhos de viagem (Tesouro)'],['_viagpc','📑','Prestação de contas'],['_viagteto','💰','Controle de teto'],['_relviag','📊','Relatório de gestão de viagens'],['viagmat','📘','Material de apoio',[['pass','Passaporte do usuário'],['guia','Guia atualizado (PDF)'],['facil','Guia fácil (interativo)']]],['viagalerta','🔔','Alerta viagens']]],
     ['PARCERIAS', [['parc','🤝','Parceria SDR',[['geral','Visão geral'],['prop','Propostas'],['inst','Instrumentos vigentes'],['pc','Prestação de contas']]],
                    ['prop','📝','Propostas SDR'],['conv','📋','Execução Convênio/TF 420013'],['repasse','🏠','Contrato de Repasse'],['relinst','📄','Relatório do instrumento'],['captacao','💡','Captação de Emendas',[['ind','Emenda Individual']]],['indic','🎯','Indicadores'],['_rel','📊','Relatório de gestão de parcerias'],['cronparc','📅','Calendário de parcerias'],['alertaparc','🔔','Alerta Parcerias']]],
     ['TED', [['tedapi','✉','TED GERAL SDR'],['ted','👥','TED EQUIPE SDR'],['_relted','📊','Relatório de gestão de TED'],['alertated','🔔','Alerta TED']]],
@@ -16243,6 +16254,7 @@ function preCarregar(){
     if(id === 'relat'){ if(!aba || aba === 'ctr'){ await ir('relctr'); marcar(); return; } RG.tipo = aba; RG.per = ''; await ir('relgest'); marcar(); return; }
     if(id === 'contratos' && aba && aba !== 'base'){ await ir('invceplac', {aba}); marcar(); return; }
     if(id === 'contratos' && aba === 'base'){ await ir('contratos'); marcar(); return; }
+    if(id === 'viagmat'){ await ir('viagmat', {aba: aba || 'pass'}); marcar(); return; }
     await ir(id);
     if(aba && id !== 'captacao'){ await esperar(() => est().id === id); const w = W(); try{ if(id === 'parc' && w.irAbaParcTG) w.irAbaParcTG(aba); }catch(e){} }
     marcar();
