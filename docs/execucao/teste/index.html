@@ -375,6 +375,8 @@ function otimista(o){
   var eu = D.eu.email, ag = new Date().toISOString().slice(0, 19), pg = function(id){ return D.pagamentos.filter(function(p){ return p.id === id; })[0]; }, x;
   switch(o.acao){
     case 'receber':
+      var pd = String(o.processo).replace(/\D/g, ''), dup = D.pagamentos.filter(function(q){ return q.instrumento_id === o.instrumento_id && q.competencia === o.competencia && String(q.processo_pagamento).replace(/\D/g, '') === pd && q.situacao !== 'CONFIRMADO'; })[0];
+      if(dup) return 'Este processo já foi registrado para ' + comp(o.competencia) + ' (' + dup.situacao + '). Use o que já existe.';
       o._tmp = 'tmp' + Date.now(); D.pagamentos.push({id: o._tmp, instrumento_id: o.instrumento_id, competencia: o.competencia, processo_pagamento: o.processo, area_demandante: o.area, valor: o.valor, recebido_por: eu, recebido_em: ag, analista: o.analista || '', situacao: o.analista ? 'NO_ORCAMENTO' : 'RECEBIDO'}); return true;
     case 'demanda':
       var t = o.ne ? IX.tes[o.ne + '|' + inst(o.instrumento_id).ug] : null;
@@ -397,6 +399,7 @@ function otimista(o){
 function acao(o, ok, depois){
   o.devolver = true;
   var aplicou = false; try{ aplicou = !!D && otimista(o); }catch(e){ aplicou = false; }
+  if(typeof aplicou === 'string'){ aviso(aplicou, true); reativar(); return; }   // bloqueado na hora (ex.: processo em dobro)
   if(aplicou){ montar(); aviso('✓ ' + (typeof ok === 'string' ? ok : 'Salvo.')); }
   else aviso('Salvando…');
   FILA.push({o: o, ok: ok, depois: depois, otim: aplicou}); rodarFila();

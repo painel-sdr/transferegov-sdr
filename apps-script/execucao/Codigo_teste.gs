@@ -131,7 +131,7 @@ function mesUnico() { const A = ano(), hoje = Utilities.formatDate(new Date(), '
 const PARCERIA_RE = /^(contrato de repasse|conv[eê]nio|termo de fomento|termo de colabora)/i;
 function saldoDasNes(nes, ug) { const sd = {}; tesouroEmCache().forEach(t => { const k = t.ne + '|' + t.ug; sd[k] = (sd[k] || 0) + num(t.saldo); }); return String(nes || '').split(/[,;\s]+/).filter(Boolean).reduce((a, ne) => a + (sd[ne + '|' + ug] || 0), 0); }
 function gerarPrevisao(i, por) {
-  const ja = {}; lerTudo('PREVISAO').filter(p => p.instrumento_id === i.id).forEach(p => ja[p.competencia] = 1);
+  const ja = {}; baseDados().previsao.filter(p => p.instrumento_id === i.id).forEach(p => ja[p.competencia] = 1);   // base em cache: não relê a aba PREVISAO inteira
   if (previsaoMesUnico(i)) {
     if (Object.keys(ja).length) return;   // já tem previsão: não mexe
     const sd = saldoDasNes(i.nes, i.ug), v = num(i.valor_parcela) || (PARCERIA_RE.test(String(i.formalizacao || '')) ? Math.min(num(i.a_desembolsar) || num(i.valor_global), sd || num(i.valor_global)) : sd) || num(i.valor_global);
@@ -652,7 +652,7 @@ function gravarBaseCache(b) {
 /** Depois de gravar instrumento/NE/previsão: refaz só esses instrumentos na base em cache e devolve o pedaço que mudou. */
 function atualizarBaseInst(ids, comPrev) {
   const b = baseDados(), tes = tesouroEmCache();
-  const novos = lerTudo('INSTRUMENTOS').filter(i => ids.indexOf(i.id) >= 0).map(i => prepInst(i, tes));
+  const novos = ids.map(id => lerUm('INSTRUMENTOS', id)).filter(Boolean).map(i => prepInst(i, tes));
   b.inst = b.inst.filter(i => ids.indexOf(i.id) < 0).concat(novos);
   const tem = {}; b.tes.forEach(t => tem[t.ne + '|' + t.ug] = 1);
   const add = []; novos.forEach(i => i.nes_vinculadas.concat(i.nes_sugeridas).forEach(n => tes.filter(t => t.ne === n && String(t.ug) === String(i.ug)).forEach(t => { if (!tem[t.ne + '|' + t.ug]) { tem[t.ne + '|' + t.ug] = 1; add.push(t); } })));
@@ -703,7 +703,7 @@ const ACOES_PAG = ['demanda', 'receber', 'distribuirOrc', 'distribuir', 'devolve
 const SIT_COMPROMETE = ['SALDO_OK', 'DISTRIBUIDO', 'INFORMADO', 'AJUSTAR'];
 function saldoLivreNe(ne, ug, excetoId) {
   const tes = tesouroEmCache().filter(t => String(t.ne).toUpperCase() === String(ne).toUpperCase() && String(t.ug) === String(ug)).reduce((a, t) => a + num(t.saldo), 0);
-  const ugDe = {}; lerTudo('INSTRUMENTOS').forEach(i => ugDe[i.id] = String(i.ug));
+  const ugDe = {}; baseDados().inst.forEach(i => ugDe[i.id] = String(i.ug));   // base em cache: não relê INSTRUMENTOS
   const comp = lerTudo('PAGAMENTOS').filter(p => p.id !== excetoId && SIT_COMPROMETE.indexOf(p.situacao) >= 0 && String(p.ne).toUpperCase() === String(ne).toUpperCase() && ugDe[p.instrumento_id] === String(ug)).reduce((a, p) => a + num(p.valor), 0);
   return { tesouro: tes, comprometido: comp, livre: tes - comp };
 }
@@ -720,7 +720,7 @@ function regraNe(i, t, just) {
 /** Liga uma NE ao instrumento direto do Orçamento (Tratar / Rever). */
 function vincularNe(u, p) {
   if (!podeCadastrar(u)) return { ok: false, msg: 'Sem permissão.' };
-  const i = lerTudo('INSTRUMENTOS').find(x => x.id === p.instrumento_id);
+  const i = lerUm('INSTRUMENTOS', p.instrumento_id);
   if (!i) return { ok: false, msg: 'Instrumento não encontrado.' };
   const ne = String(p.ne || '').trim().toUpperCase().replace(/\s/g, '');
   if (!/^\d{4}NE\d{6}$/.test(ne)) return { ok: false, msg: 'NE no formato 2027NE000123.' };
@@ -841,9 +841,11 @@ function chefeOrc(u) { return u.perfil === 'ADMIN' || u.perfil === 'CHEFE_ORCAME
 function receberProcesso(u, p) {
   if (!chefeOrc(u)) return { ok: false, msg: 'Só o responsável do orçamento registra a chegada do processo.' };
   garantirCabecalhos(['PAGAMENTOS']); competenciaComoTexto();
-  const i = lerTudo('INSTRUMENTOS').find(x => x.id === p.instrumento_id);
+  const i = lerUm('INSTRUMENTOS', p.instrumento_id);
   if (!i) return { ok: false, msg: 'Instrumento não encontrado.' };
   if (!String(p.processo || '').trim()) return { ok: false, msg: 'Informe o processo SEI.' };
+  const procD = String(p.processo).replace(/\D/g, ''), jaTem = lerTudo('PAGAMENTOS').find(x => x.instrumento_id === p.instrumento_id && x.competencia === p.competencia && String(x.processo_pagamento).replace(/\D/g, '') === procD && x.situacao !== 'CONFIRMADO');
+  if (jaTem && !p.repetir) return { ok: false, msg: 'Este processo já foi registrado para ' + p.competencia + ' (situação ' + jaTem.situacao + '). Use o que já existe.' };   // 06/12/2026: evita demanda em dobro
   if (!p.competencia) return { ok: false, msg: 'Informe a competência.' };
   const quando = agora();
   const o = { id: 'P' + Date.now().toString(36).toUpperCase(), instrumento_id: i.id, competencia: p.competencia, processo_pagamento: String(p.processo).trim(),
@@ -876,7 +878,7 @@ function salvarInstrumento(u, p) {
   ['valor_global', 'valor_parcela', 'executado_anteriores'].forEach(c => { if (o[c] !== undefined) o[c] = num(o[c]); });
   // favorecido e CNPJ/CPF são travados: vêm da NE (Tesouro), nunca do que foi digitado
   delete o.favorecido; delete o.cnpj; delete o.aguardando_ne;
-  const antes = d.id ? lerTudo('INSTRUMENTOS').find(i => i.id === d.id) : null;
+  const antes = d.id ? lerUm('INSTRUMENTOS', d.id) : null;
   if (!antes || String(antes.origem || 'PAINEL') === 'PAINEL') {
     const fv = favorecidoPelasNes(o.nes !== undefined ? o.nes : antes.nes, o.ug || (antes && antes.ug));
     if (fv.outraUg.length) return { ok: false, msg: 'NE de outra UG: ' + fv.outraUg.join('; ') + '.' };
@@ -887,7 +889,7 @@ function salvarInstrumento(u, p) {
   }
   if (d.id) {
     if (!String(p.justificativa || '').trim()) return { ok: false, msg: 'Informe a justificativa da alteração.' };
-    const atual = lerTudo('INSTRUMENTOS').find(i => i.id === d.id);
+    const atual = antes || lerUm('INSTRUMENTOS', d.id);
     if (!atual) return { ok: false, msg: 'Instrumento não encontrado.' };
     if (String(o.cnpj || '').indexOf('*') >= 0) delete o.cnpj;   // veio mascarado da tela: não sobrescreve
     Object.assign(o, { alterado_em: agora(), alterado_por: u.email, justificativa: p.justificativa });
@@ -896,7 +898,7 @@ function salvarInstrumento(u, p) {
     if (p.regerar) gerarPrevisao(Object.assign(atual, o), u.email);
     return { ok: true, id: d.id };
   }
-  const dup = lerTudo('INSTRUMENTOS').find(i => String(i.processo_raiz).replace(/\D/g, '') === String(o.processo_raiz).replace(/\D/g, '') && String(i.numero || '') === String(o.numero || '') && String(i.ug) === String(o.ug));
+  const dup = baseDados().inst.find(i => String(i.processo_raiz).replace(/\D/g, '') === String(o.processo_raiz).replace(/\D/g, '') && String(i.numero || '') === String(o.numero || '') && String(i.ug) === String(o.ug));
   if (dup) return { ok: false, msg: 'Já existe instrumento com este processo raiz e número nesta UG.' };
   o.id = 'I' + Date.now().toString(36).toUpperCase(); o.origem = 'PAINEL'; o.criado_em = agora(); o.criado_por = u.email;
   anexar('INSTRUMENTOS', o);
@@ -922,7 +924,7 @@ function salvarPrevisao(u, p) {
 }
 function registrarDemanda(u, p) {
   if (!podeCadastrar(u)) return { ok: false, msg: 'Só o Orçamento ou o coordenador registram demanda.' };
-  const i = lerTudo('INSTRUMENTOS').find(x => x.id === p.instrumento_id);
+  const i = lerUm('INSTRUMENTOS', p.instrumento_id);
   if (!i) return { ok: false, msg: 'Instrumento não encontrado.' };
   if (!p.processo) return { ok: false, msg: 'Informe o processo SEI do pagamento.' };
   if (!p.competencia) return { ok: false, msg: 'Informe a competência.' };
@@ -935,7 +937,7 @@ function registrarDemanda(u, p) {
   const o = { instrumento_id: i.id, competencia: p.competencia, processo_pagamento: p.processo, area_demandante: p.area || '', valor: num(p.valor), ne: t ? t.ne : '', recurso: t ? (t.tipo === 'RAP' ? 'RAP001' : 'EXE001') : '', fonte: t ? t.fonte : '', obs_orcamento: p.obs || '', orcamento_por: u.email, orcamento_em: agora(), situacao: p.saldoOk ? SIT.SALDO_OK : SIT.REFORCO };
   garantirCabecalhos(['PAGAMENTOS']);
   if (p.id) {
-    const c = lerTudo('PAGAMENTOS').find(x => x.id === p.id);
+    const c = lerUm('PAGAMENTOS', p.id);
     if (!c) return { ok: false, msg: 'Demanda não encontrada.' };
     if ([SIT.RECEBIDO, SIT.NO_ORCAMENTO, SIT.DEVOLVIDO, SIT.REFORCO, SIT.SALDO_OK].indexOf(c.situacao) < 0) return { ok: false, msg: 'Esta demanda já foi distribuída no financeiro.' };
     if (!chefeOrc(u) && !igual(c.analista, u.email)) return { ok: false, msg: 'Esta demanda está com outro analista.' };
@@ -961,7 +963,7 @@ function distribuir(u, p) {
 /** Financeiro (coordenação ou o próprio executor) devolve ao orçamento por irregularidade. Motivo obrigatório; volta ao mesmo analista. */
 function devolverAoOrcamento(u, p) {
   garantirCabecalhos(['PAGAMENTOS']);
-  const c = lerTudo('PAGAMENTOS').find(x => x.id === p.id);
+  const c = lerUm('PAGAMENTOS', p.id);
   if (!c) return { ok: false, msg: 'Pagamento não encontrado.' };
   const motivo = String(p.motivo || '').trim();
   if (motivo.length < 5) return { ok: false, msg: 'Escreva o motivo da devolução.' };
@@ -999,7 +1001,7 @@ function limparTeste(u) {
   return { ok: true, msg: 'Dados de teste apagados: ' + n.instrumentos + ' instrumento(s), ' + n.pagamentos + ' pagamento(s), ' + n.previsao + ' linha(s) de previsão, ' + n.ddo + ' DDO, ' + n.nes + ' NE(s) de teste.' };
 }
 function informarPago(u, p) {
-  const c = lerTudo('PAGAMENTOS').find(x => x.id === p.id);
+  const c = lerUm('PAGAMENTOS', p.id);
   if (!c) return { ok: false, msg: 'Pagamento não encontrado.' };
   if (u.perfil !== 'ADMIN' && !igual(c.executor, u.email)) return { ok: false, msg: 'Este item não está na sua fila.' };
   if ([SIT.DISTRIBUIDO, SIT.AJUSTAR].indexOf(c.situacao) < 0) return { ok: false, msg: 'Este item não está a pagar.' };
@@ -1012,7 +1014,7 @@ function informarPago(u, p) {
 }
 /** Despesa eventual ou mais de um pagamento no mesmo processo: cria outro lançamento igual, já na fila do mesmo executor. */
 function repetirProcesso(u, p) {
-  const c = lerTudo('PAGAMENTOS').find(x => x.id === p.id);
+  const c = lerUm('PAGAMENTOS', p.id);
   if (!c) return { ok: false, msg: 'Pagamento não encontrado.' };
   if (u.perfil !== 'ADMIN' && !igual(c.executor, u.email)) return { ok: false, msg: 'Este item não está na sua fila.' };
   const o = Object.assign({}, c, { id: 'P' + Date.now().toString(36).toUpperCase(), competencia: p.competencia || c.competencia, valor: 0, obs: '', informado_por: '', informado_em: '', conferido_em: '', situacao: SIT.DISTRIBUIDO, distribuido_por: u.email, distribuido_em: agora() });
@@ -1021,7 +1023,7 @@ function repetirProcesso(u, p) {
   return { ok: true };
 }
 function desfazer(u, p) {
-  const c = lerTudo('PAGAMENTOS').find(x => x.id === p.id);
+  const c = lerUm('PAGAMENTOS', p.id);
   if (!c) return { ok: false, msg: 'Pagamento não encontrado.' };
   if (u.perfil !== 'ADMIN' && !igual(c.informado_por, u.email)) return { ok: false, msg: 'Só quem informou pode desfazer.' };
   if ([SIT.INFORMADO, SIT.AJUSTAR].indexOf(c.situacao) < 0) return { ok: false, msg: 'Só dá para desfazer o que ainda não foi confirmado.' };
@@ -1078,21 +1080,32 @@ function anexarVarios(n, lista) {
   const s = sh(n), cab = s.getRange(1, 1, 1, s.getLastColumn()).getValues()[0];
   s.getRange(s.getLastRow() + 1, 1, lista.length, cab.length).setValues(lista.map(o => cab.map(c => o[c] === undefined ? '' : o[c])));
 }
-function atualizar(n, id, campos) {
-  const s = sh(n), v = s.getDataRange().getValues(), cab = v[0];
-  for (let r = 1; r < v.length; r++) {
-    if (v[r][0] !== id) continue;
-    // uma gravação só: do primeiro ao último campo alterado da linha
-    const cols = Object.keys(campos).map(k => cab.indexOf(k)).filter(c => c >= 0);
-    if (!cols.length) return true;
-    const a = Math.min.apply(null, cols), b = Math.max.apply(null, cols), linha = v[r].slice(a, b + 1);
-    Object.keys(campos).forEach(k => { const c = cab.indexOf(k); if (c >= 0) linha[c - a] = campos[k]; });
-    s.getRange(r + 1, a + 1, 1, linha.length).setValues([linha]);
-    return true;
-  }
-  return false;
+/* 06/12/2026 · velocidade: achar UMA linha pelo id (coluna A) sem ler a aba inteira (INSTRUMENTOS tem milhares de linhas). */
+function linhaDe(n, id) {
+  const s = sh(n); if (!s || s.getLastRow() < 2 || id === '' || id == null) return -1;
+  const fs = s.getRange(2, 1, s.getLastRow() - 1, 1).createTextFinder(String(id)).matchEntireCell(true).matchCase(true).findAll();
+  for (let k = 0; k < fs.length; k++) if (fs[k].getValue() === id) return fs[k].getRow();
+  return -1;
 }
-function excluirLinha(n, id) { const s = sh(n), v = s.getDataRange().getValues(); for (let r = 1; r < v.length; r++) if (v[r][0] === id) { s.deleteRow(r + 1); return; } }
+function cabDe(n) { const s = sh(n); return s.getRange(1, 1, 1, s.getLastColumn()).getValues()[0]; }
+function lerUm(n, id) {
+  const r = linhaDe(n, id); if (r < 0) return null;
+  const s = sh(n), cab = cabDe(n), v = s.getRange(r, 1, 1, cab.length).getValues()[0], o = {};
+  cab.forEach((c, i) => o[c] = c === 'competencia' ? compStr(v[i]) : (v[i] instanceof Date ? Utilities.formatDate(v[i], 'America/Sao_Paulo', "yyyy-MM-dd'T'HH:mm:ss") : v[i]));
+  return o;
+}
+function atualizar(n, id, campos) {
+  const r = linhaDe(n, id); if (r < 0) return false;
+  const s = sh(n), cab = cabDe(n);
+  // uma gravação só: do primeiro ao último campo alterado da linha
+  const cols = Object.keys(campos).map(k => cab.indexOf(k)).filter(c => c >= 0);
+  if (!cols.length) return true;
+  const a = Math.min.apply(null, cols), b = Math.max.apply(null, cols), linha = s.getRange(r, a + 1, 1, b - a + 1).getValues()[0];
+  Object.keys(campos).forEach(k => { const c = cab.indexOf(k); if (c >= 0) linha[c - a] = campos[k]; });
+  s.getRange(r, a + 1, 1, linha.length).setValues([linha]);
+  return true;
+}
+function excluirLinha(n, id) { const r = linhaDe(n, id); if (r > 0) sh(n).deleteRow(r); }
 function hist(u, acao, ref, det) { anexar('HISTORICO', { quando: agora(), email: u.email, acao: acao, ref: ref, detalhe: det }); }
 let CFG_EXEC = null;   // CONFIG lida uma vez por execução
 function getConfig(k) { if (!CFG_EXEC) { CFG_EXEC = {}; lerTudo('CONFIG').forEach(x => CFG_EXEC[x.chave] = x.valor); } return CFG_EXEC[k] !== undefined ? CFG_EXEC[k] : ''; }
