@@ -3,6 +3,8 @@
  *
  * >>> CÓPIA DO MODO TESTE (06/12/2026): colar SÓ no Apps Script da planilha "BASE EXECUÇÃO 2027 — TESTE".
  *     Diferença do oficial: demanda sem NE pode ir para "aguardar empenho" (reforço); ao financeiro continua exigindo NE.
+ *     Velocidade: índice de NEs (cruzamento instantâneo), base pronta em cache por 10 min (limpa a cada gravação),
+ *     a fila de gravação é liberada antes de montar a resposta, CONFIG lida uma vez.
  *
  * ATUALIZAR A PARTIR DA VERSÃO 1 (uma vez):
  *  1. Apps Script da planilha BASE EXECUÇÃO 2027 › apague tudo e cole este arquivo › Salvar.
@@ -415,7 +417,7 @@ function iniciarExercicio() {
   Logger.log(msg);
   return msg;
 }
-function rotinaDiaria() { carregarTesouro(); try { preencherPelaNe(); } catch (e) { setConfig('ULTIMO_PREENCHIMENTO', agora() + ' · ERRO ' + e.message); } try { importarCadastro(null); } catch (e) { setConfig('ULTIMA_IMPORTACAO', agora() + ' · ERRO ' + e.message); } try { preencherAtividades(); } catch (e) { setConfig('ULTIMA_ATIVIDADE', agora() + ' · ERRO ' + e.message); } conferir(null); }
+function rotinaDiaria() { carregarTesouro(); try { preencherPelaNe(); } catch (e) { setConfig('ULTIMO_PREENCHIMENTO', agora() + ' · ERRO ' + e.message); } try { importarCadastro(null); } catch (e) { setConfig('ULTIMA_IMPORTACAO', agora() + ' · ERRO ' + e.message); } try { preencherAtividades(); } catch (e) { setConfig('ULTIMA_ATIVIDADE', agora() + ' · ERRO ' + e.message); } conferir(null);  limparCacheDados(); }
 
 /* ====================== CADASTRO AUTOMÁTICO (robô do GitHub) ====================== */
 const BASE_DADOS = 'https://raw.githubusercontent.com/painel-sdr/transferegov-sdr/dados/';
@@ -554,10 +556,12 @@ function doPost(e) {
     if (!u) return json({ ok: false, sessao: false, msg: 'Sessão expirada. Entre de novo.' });
     if (p.acao === 'dados') return json(dados(u));
     lock.waitLock(25000);
-    const acoes = { importar: importarCadastro, buscaTesouro: buscaTesouro, instrumento: salvarInstrumento, previsao: salvarPrevisao, demanda: registrarDemanda, receber: receberProcesso, distribuirOrc: distribuirOrcamento, distribuir: distribuir, devolver: devolverAoOrcamento, limparTeste: limparTeste, pago: informarPago, repetir: repetirProcesso, desfazer: desfazer, ddo: salvarDdo, conferir: conferir, simular: simularLiquidacao, nesInfo: infoNes, tesouro: (uu) => uu.perfil === 'ADMIN' ? Object.assign(carregarTesouro(), { preenchidos: preencherPelaNe() }, conferir(uu)) : { ok: false, msg: 'Só o coordenador.' } };
+    const acoes = { importar: importarCadastro, buscaTesouro: buscaTesouro, instrumento: salvarInstrumento, previsao: salvarPrevisao, demanda: registrarDemanda, receber: receberProcesso, distribuirOrc: distribuirOrcamento, distribuir: distribuir, devolver: devolverAoOrcamento, limparTeste: limparTeste, pago: informarPago, repetir: repetirProcesso, desfazer: desfazer, ddo: salvarDdo, conferir: conferir, simular: simularLiquidacao, nesInfo: infoNes, vincularNe: vincularNe, tesouro: (uu) => uu.perfil === 'ADMIN' ? Object.assign(carregarTesouro(), { preenchidos: preencherPelaNe() }, conferir(uu)) : { ok: false, msg: 'Só o coordenador.' } };
     const f = acoes[p.acao];
     const r = f ? f(u, p) : { ok: false, msg: 'Ação desconhecida.' };
     SpreadsheetApp.flush();
+    if (r.ok && p.acao !== 'buscaTesouro') limparCacheDados();
+    try { lock.releaseLock(); } catch (x) {}   // 06/12/2026: solta a fila antes de montar a resposta (com 100 pessoas, ninguém espera a base dos outros)
     if (r.ok && p.devolver) r.dados = dados(u);   // já devolve a base atualizada: uma ida ao servidor em vez de duas
     return json(r);
   } catch (err) {
@@ -598,31 +602,90 @@ function usuarioDoToken(token) {
 }
 
 /* ---- leitura ---- */
+/* 06/12/2026 · velocidade: o cruzamento NE × instrumento usa um índice montado uma vez (antes: cada instrumento varria
+   o Tesouro inteiro, milhões de comparações) e a base pronta fica em cache por 10 min (limpo a cada gravação). */
+let IDX_TES = null, IDX_DE = null;
+function indiceTes(tes) {
+  if (IDX_TES && IDX_DE === tes) return IDX_TES;
+  const ne = {}, pr = {};
+  tes.forEach((t, k) => {
+    const n = String(t.ne).toUpperCase(), p = String(t.processo || '').replace(/\D/g, ''), ug = String(t.ug);
+    (ne[n] = ne[n] || []).push(k); (ne[ug + '|' + n] = ne[ug + '|' + n] || []).push(k);
+    if (p) { (pr[p] = pr[p] || []).push(k); (pr[ug + '|' + p] = pr[ug + '|' + p] || []).push(k); }
+  });
+  IDX_DE = tes; IDX_TES = { ne: ne, pr: pr }; return IDX_TES;
+}
 function nesDoInstrumento(i, tes) {
+  const ix = indiceTes(tes), ug = i.ug ? String(i.ug) + '|' : '';
   const lista = String(i.nes || '').split(/[,;\s]+/).filter(Boolean).map(x => x.toUpperCase());
-  const raiz = String(i.processo_raiz || '').replace(/\D/g, '');
-  return tes.filter(t => (!i.ug || String(t.ug) === String(i.ug)) && (lista.indexOf(String(t.ne).toUpperCase()) >= 0 || (raiz && String(t.processo).replace(/\D/g, '') === raiz))).map(t => t.ne);
+  const raiz = String(i.processo_raiz || '').replace(/\D/g, ''), k = {};
+  lista.forEach(n => (ix.ne[ug + n] || []).forEach(x => k[x] = 1));
+  if (raiz) (ix.pr[ug + raiz] || []).forEach(x => k[x] = 1);
+  return Object.keys(k).map(Number).sort((a, b) => a - b).map(x => tes[x].ne);   // mesma ordem de antes (a do Tesouro)
+}
+const CACHE_DADOS_SEG = 600;
+function limparCacheDados() { try { CacheService.getScriptCache().remove('dad_n'); } catch (e) {} }
+function baseDados() {
+  const c = CacheService.getScriptCache(), n = Number(c.get('dad_n') || 0);
+  if (n) { const partes = c.getAll(Array.from({ length: n }, (_, i) => 'dad_' + i)); if (Object.keys(partes).length === n) { try { return JSON.parse(Array.from({ length: n }, (_, i) => partes['dad_' + i]).join('')); } catch (e) {} } }
+  const tes = tesouroEmCache(), inst = lerTudo('INSTRUMENTOS'), usu = lerTudo('USUARIOS'), cfg = {};
+  lerTudo('CONFIG').forEach(x => cfg[x.chave] = x.valor);
+  // NEs sugeridas: mesma UG, no nome do mesmo CNPJ do instrumento, com saldo, ainda não ligadas (regra: NE no nome da empresa)
+  const porDoc = {}; tes.forEach(t => { const d = docDoFav(t.favorecido); if (d.length === 14 && num(t.saldo) > 0.004) (porDoc[t.ug + '|' + d] = porDoc[t.ug + '|' + d] || []).push(t.ne); });
+  inst.forEach(i => { i.nes_vinculadas = nesDoInstrumento(i, tes); const d = String(i.cnpj || '').replace(/\D/g, '');
+    i.nes_sugeridas = d.length === 14 ? [...new Set(porDoc[i.ug + '|' + d] || [])].filter(n => i.nes_vinculadas.indexOf(n) < 0) : [];
+    i.cnpj = mascarar(i.cnpj); });
+  const usadas = {}; inst.forEach(i => i.nes_vinculadas.concat(i.nes_sugeridas).forEach(x => usadas[x] = 1));
+  const b = { inst: inst, pags: lerTudo('PAGAMENTOS'), previsao: lerTudo('PREVISAO'), ddo: lerTudo('DDO'), tes: tes.filter(t => usadas[t.ne]), totalTesouro: tes.length,
+    usu: usu.filter(x => String(x.ativo).toUpperCase() !== 'NÃO'), cfg: cfg };
+  const txt = JSON.stringify(b), TAM = 45000, qt = Math.ceil(txt.length / TAM);
+  if (qt <= 200) { const o = {}; for (let i = 0; i < qt; i++) o['dad_' + i] = txt.slice(i * TAM, (i + 1) * TAM); o.dad_n = String(qt); try { c.putAll(o, CACHE_DADOS_SEG); } catch (e) {} }
+  return b;
 }
 function dados(u) {
-  const tes = tesouroEmCache();
-  let inst = lerTudo('INSTRUMENTOS'), pags = lerTudo('PAGAMENTOS');
-  inst.forEach(i => { i.nes_vinculadas = nesDoInstrumento(i, tes); i.cnpj = mascarar(i.cnpj); });
+  const b = baseDados();
+  let inst = b.inst, pags = b.pags, tes = b.tes;
   if (u.perfil === 'EXECUTOR') {
     pags = pags.filter(p => igual(p.executor, u.email));
     const ids = {}; pags.forEach(p => ids[p.instrumento_id] = 1);
     inst = inst.filter(i => ids[i.id]);
+    const usadas = {}; inst.forEach(i => i.nes_vinculadas.concat(i.nes_sugeridas || []).forEach(n => usadas[n] = 1)); tes = tes.filter(t => usadas[t.ne]);
   }
-  const usadas = {}; inst.forEach(i => i.nes_vinculadas.forEach(n => usadas[n] = 1));
-  const equipe = lerTudo('USUARIOS').filter(x => String(x.ativo).toUpperCase() !== 'NÃO' && /EXECUTOR|ADMIN/i.test(x.perfil)).map(x => ({ email: String(x.email).toLowerCase(), nome: x.nome || x.email }));
-  const ativos = lerTudo('USUARIOS').filter(x => String(x.ativo).toUpperCase() !== 'NÃO');
-  const equipeOrc = ativos.filter(x => /^(ORCAMENTO|CHEFE_ORCAMENTO)$/i.test(x.perfil) || (u.perfil === 'ADMIN' && igual(x.email, u.email)))
+  const equipe = b.usu.filter(x => /EXECUTOR|ADMIN/i.test(x.perfil)).map(x => ({ email: String(x.email).toLowerCase(), nome: x.nome || x.email }));
+  const equipeOrc = b.usu.filter(x => /^(ORCAMENTO|CHEFE_ORCAMENTO)$/i.test(x.perfil) || (u.perfil === 'ADMIN' && igual(x.email, u.email)))
     .map(x => ({ email: String(x.email).toLowerCase(), nome: x.nome || x.email }));
+  ANO_EXEC = Number(b.cfg.ANO) || 2027;
   return {
     ok: true, eu: u, ano: ano(), equipeOrc: equipeOrc, competencias: competenciasDoAno(), nomeUg: NOME_UG,
-    instrumentos: inst, previsao: lerTudo('PREVISAO'), pagamentos: pags, ddo: u.perfil === 'EXECUTOR' ? [] : lerTudo('DDO'),
-    tesouro: tes.filter(t => usadas[t.ne]), totalTesouro: tes.length,
-    equipe: equipe, importacao: getConfig('ULTIMA_IMPORTACAO'), carga: getConfig('ULTIMA_CARGA'), conferencia: getConfig('ULTIMA_CONFERENCIA'), agora: agora()
+    instrumentos: inst, previsao: b.previsao, pagamentos: pags, ddo: u.perfil === 'EXECUTOR' ? [] : b.ddo,
+    tesouro: tes, totalTesouro: b.totalTesouro,
+    equipe: equipe, importacao: b.cfg.ULTIMA_IMPORTACAO || '', carga: b.cfg.ULTIMA_CARGA || '', conferencia: b.cfg.ULTIMA_CONFERENCIA || '', agora: agora()
   };
+}
+
+/* 06/12/2026 · regra da NE (princípio orçamentário): a NE tem que estar no nome do favorecido do instrumento (mesmo CNPJ).
+   Exceção: multa, juros e encargos, pagos ao Banco do Brasil (00.000.000/0001-91), com justificativa. */
+const CNPJ_BB = '00000000000191';
+function regraNe(i, t, just) {
+  const doc = docDoFav(t.favorecido), cn = String(i.cnpj || '').replace(/\D/g, '');
+  if (!doc || !cn || doc === cn) return { ok: true };
+  if (doc === CNPJ_BB) return String(just || '').trim().length >= 5 ? { ok: true, bb: true } : { ok: false, msg: 'NE do Banco do Brasil: só para multa, juros ou encargos. Escreva a justificativa.' };
+  return { ok: false, msg: 'A NE ' + t.ne + ' está em nome de outro favorecido (' + fmtDoc(doc) + '). Ela tem que estar no nome de ' + fmtDoc(cn) + '.' };
+}
+/** Liga uma NE ao instrumento direto do Orçamento (Tratar / Rever). */
+function vincularNe(u, p) {
+  if (!podeCadastrar(u)) return { ok: false, msg: 'Sem permissão.' };
+  const i = lerTudo('INSTRUMENTOS').find(x => x.id === p.instrumento_id);
+  if (!i) return { ok: false, msg: 'Instrumento não encontrado.' };
+  const ne = String(p.ne || '').trim().toUpperCase().replace(/\s/g, '');
+  if (!/^\d{4}NE\d{6}$/.test(ne)) return { ok: false, msg: 'NE no formato 2027NE000123.' };
+  const t = tesouroEmCache().find(x => String(x.ne).toUpperCase() === ne && String(x.ug) === String(i.ug));
+  if (!t) return { ok: false, msg: 'A NE ' + ne + ' não está no Tesouro da UG ' + i.ug + '. Se foi emitida hoje, entra na próxima carga (8h, 14h ou 16h).' };
+  const r = regraNe(i, t, p.justificativa); if (!r.ok) return r;
+  const lista = listaNes(i.nes); if (lista.indexOf(ne) < 0) lista.push(ne);
+  atualizar('INSTRUMENTOS', i.id, { nes: lista.join(','), alterado_em: agora(), alterado_por: u.email });
+  hist(u, 'NE vinculada' + (r.bb ? ' (Banco do Brasil · encargos)' : ''), i.id, ne + (p.justificativa ? ' · ' + p.justificativa : ''));
+  return { ok: true, ne: ne };
 }
 
 /** Busca no Tesouro (cadastro de instrumento): NE, processo, CNPJ ou favorecido. Até 60 resultados. */
@@ -822,6 +885,7 @@ function registrarDemanda(u, p) {
   // 06/12/2026: sem NE só pode ir para "aguardar empenho" (reforço); ao financeiro nunca vai sem NE
   if (!t && (p.saldoOk || p.ne)) return { ok: false, msg: p.saldoOk ? 'Sem NE não vai ao financeiro. Escolha a NE com saldo ou use "aguardar empenho".' : 'Escolha a NE (da mesma UG do instrumento).' };
   if (!(num(p.valor) > 0)) return { ok: false, msg: 'Informe o valor.' };
+  if (t && p.saldoOk) { const r = regraNe(i, t, p.obs); if (!r.ok) return r; }
   const o = { instrumento_id: i.id, competencia: p.competencia, processo_pagamento: p.processo, area_demandante: p.area || '', valor: num(p.valor), ne: t ? t.ne : '', recurso: t ? (t.tipo === 'RAP' ? 'RAP001' : 'EXE001') : '', fonte: t ? t.fonte : '', obs_orcamento: p.obs || '', orcamento_por: u.email, orcamento_em: agora(), situacao: p.saldoOk ? SIT.SALDO_OK : SIT.REFORCO };
   garantirCabecalhos(['PAGAMENTOS']);
   if (p.id) {
@@ -938,7 +1002,7 @@ function tesouroEmCache() {
   if (qt <= 150) { for (let i = 0; i < qt; i++) o['tes_' + i] = txt.slice(i * TAM, (i + 1) * TAM); o.tes_n = String(qt); try { c.putAll(o, 21600); } catch (e) {} }
   return tes;
 }
-function limparCacheTesouro() { CacheService.getScriptCache().remove('tes_n'); }
+function limparCacheTesouro() { CacheService.getScriptCache().remove('tes_n'); IDX_TES = null; limparCacheDados(); }
 function limparSessoes() {
   const s = sh('SESSOES'), v = s.getDataRange().getValues(), agora_ = Date.now();
   for (let r = v.length - 1; r >= 1; r--) if (Number(v[r][2]) < agora_) s.deleteRow(r + 1);
@@ -982,8 +1046,9 @@ function atualizar(n, id, campos) {
 }
 function excluirLinha(n, id) { const s = sh(n), v = s.getDataRange().getValues(); for (let r = 1; r < v.length; r++) if (v[r][0] === id) { s.deleteRow(r + 1); return; } }
 function hist(u, acao, ref, det) { anexar('HISTORICO', { quando: agora(), email: u.email, acao: acao, ref: ref, detalhe: det }); }
-function getConfig(k) { const c = lerTudo('CONFIG').find(x => x.chave === k); return c ? c.valor : ''; }
-function setConfig(k, v) { if (!atualizar('CONFIG', k, { valor: v })) anexar('CONFIG', { chave: k, valor: v }); }
+let CFG_EXEC = null;   // CONFIG lida uma vez por execução
+function getConfig(k) { if (!CFG_EXEC) { CFG_EXEC = {}; lerTudo('CONFIG').forEach(x => CFG_EXEC[x.chave] = x.valor); } return CFG_EXEC[k] !== undefined ? CFG_EXEC[k] : ''; }
+function setConfig(k, v) { if (!atualizar('CONFIG', k, { valor: v })) anexar('CONFIG', { chave: k, valor: v }); if (CFG_EXEC) CFG_EXEC[k] = v; limparCacheDados(); }
 let ANO_EXEC = null;   // lido uma vez por execução (antes: uma leitura da aba CONFIG por instrumento estourava o tempo na importação)
 function ano() { if (ANO_EXEC === null) ANO_EXEC = Number(getConfig('ANO')) || 2027; return ANO_EXEC; }
 function agora() { return Utilities.formatDate(new Date(), 'America/Sao_Paulo', "yyyy-MM-dd'T'HH:mm:ss"); }
