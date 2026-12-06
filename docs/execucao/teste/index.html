@@ -252,14 +252,18 @@ function titulo(i){ return (i.formalizacao || '') + ' ' + (i.numero || i.instrum
 /* ---------- cálculos por instrumento (contrato × ano) ---------- */
 var IX = null;
 function indexar(){
-  IX = {prev: {}, pag: {}, ddo: {}, tes: {}};
+  IX = {prev: {}, pag: {}, ddo: {}, tes: {}, comp: {}};
   var cpt = function(x){ x = String(x || ''); var m = x.match(/^(\d{4})-(\d{2})/); if(m) return m[1] + '-' + m[2]; var d = new Date(x); return isNaN(d) ? x : d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2); };   // o Sheets pode ter virado a competência em data
   D.previsao.forEach(function(p){ p.competencia = cpt(p.competencia); }); D.pagamentos.forEach(function(p){ p.competencia = cpt(p.competencia); });
   D.previsao.forEach(function(p){ (IX.prev[p.instrumento_id] = IX.prev[p.instrumento_id] || {})[p.competencia] = Math.abs(num(p.valor)); });   // previsão é despesa: valor gravado negativo conta igual
   D.pagamentos.forEach(function(p){ (IX.pag[p.instrumento_id] = IX.pag[p.instrumento_id] || []).push(p); });
   D.ddo.forEach(function(d){ (IX.ddo[d.instrumento_id] = IX.ddo[d.instrumento_id] || []).push(d); });
   D.tesouro.forEach(function(t){ IX.tes[t.ne + '|' + t.ug] = t; });
+  // saldo livre (Tesouro D-1 − demandas comprometidas): enviadas ao financeiro, distribuídas, informadas e a ajustar
+  var ugI = {}; D.instrumentos.forEach(function(i){ ugI[i.id] = String(i.ug); });
+  D.pagamentos.forEach(function(p){ if(p.ne && /^(SALDO_OK|DISTRIBUIDO|INFORMADO|AJUSTAR)$/.test(p.situacao)) (IX.comp[p.ne + '|' + ugI[p.instrumento_id]] = IX.comp[p.ne + '|' + ugI[p.instrumento_id]] || []).push({id: p.id, v: num(p.valor)}); });
 }
+function livreNe(t, excetoId){ var c = (IX.comp[t.ne + '|' + t.ug] || []).reduce(function(a, x){ return a + (x.id === excetoId ? 0 : x.v); }, 0); return {tes: num(t.saldo), comp: c, livre: num(t.saldo) - c}; }
 function nesDe(i){ return (i.nes_vinculadas || []).map(function(n){ return IX.tes[n + '|' + i.ug]; }).filter(Boolean); }
 function calc(i){
   if(i._c) return i._c;
@@ -360,6 +364,7 @@ function acao(o, ok, depois){
     document.body.classList.remove('atualizando');
     if(!r.ok){ aviso(r.msg || 'Não deu certo.', true); reativar(); return; }
     aviso(typeof ok === 'function' ? ok(r) : ok); if(depois) depois(r);
+    if(r.parcial){ D.pagamentos = r.parcial.pagamentos; if(r.parcial.ddo) D.ddo = r.parcial.ddo; ls(K_DADOS, D); montar(); return; }   // só os pagamentos mudaram: atualiza na hora
     if(r.dados && r.dados.ok){ D = r.dados; ls(K_DADOS, r.dados); montar(); return; }   // base já veio na resposta
     return carregar(false);
   }).catch(function(e){ document.body.classList.remove('atualizando'); if(e.message !== 'sessão'){ aviso('Falha de conexão.', true); reativar(); } });
@@ -685,15 +690,15 @@ function cartaoInst(i){
 function proximaComp(i){ var c = calc(i); var lanc = {}; c.pags.forEach(function(p){ lanc[p.competencia] = 1; }); return D.competencias.filter(function(m){ return c.prev[m] && !lanc[m]; })[0] || D.competencias[0]; }
 function formDemanda(i, p){
   var c = calc(i), comp_ = p ? p.competencia : proximaComp(i), valor = p ? num(p.valor) : (c.prev[comp_] || 0);
-  var sel = p && p.ne ? p.ne : (c.nes.filter(function(t){ return num(t.saldo) >= valor; })[0] || c.nes[0] || {}).ne;
+  var pid = p ? p.id : '', sel = p && p.ne ? p.ne : (c.nes.filter(function(t){ return livreNe(t, pid).livre >= valor; })[0] || c.nes[0] || {}).ne;
   var parceria = /fomento|colabora|conv[eê]nio|repasse|TED/i.test(i.formalizacao);
   return '<form class="card" data-demanda="' + esc(i.id) + '" data-pag="' + esc(p ? p.id : '') + '"><h3>' + esc(favTxt(i)) + ' <small>' + esc(titulo(i)) + ' · UG ' + esc(i.ug) + ' · raiz ' + esc(i.processo_raiz) + '</small></h3>' + (p && p.situacao === 'DEVOLVIDO' ? '<div class="msg erro" style="margin:0 0 10px">' + motivoDev(p) + 'Corrija e envie de novo ao financeiro.</div>' : '') + '<div class="form">' +
     '<label class="campo">Processo SEI do pagamento' + (parceria ? ' (o do instrumento)' : '') + '<input name="processo" value="' + esc(p ? p.processo_pagamento : (parceria ? i.processo_raiz : '')) + '" placeholder="21000.______/' + D.ano + '-__"></label>' +
     '<label class="campo">Competência<select name="competencia">' + D.competencias.map(function(m){ return '<option value="' + m + '"' + (m === comp_ ? ' selected' : '') + '>' + comp(m) + (c.prev[m] ? ' · prev. ' + brlc(c.prev[m]) : '') + '</option>'; }).join('') + '</select></label>' +
     '<label class="campo">Valor (bruto)<input name="valor" value="' + v2(valor) + '"></label>' +
     '<label class="campo">Área demandante<input name="area" value="' + esc(p ? p.area_demandante : '') + '"></label>' +
-    '<div class="tudo"><div style="font-size:13px;font-weight:600;color:#3d5a4b;margin:4px 0 8px">NE para o pagamento · saldo do Tesouro</div>' +
-    (c.nes.length ? c.nes.map(function(t){ var falta = num(t.saldo) < valor; return '<label class="ne' + (t.ne === sel ? ' sel' : '') + '"><input type="radio" name="ne" value="' + esc(t.ne) + '"' + (t.ne === sel ? ' checked' : '') + '><span><b>' + esc(t.ne) + '</b> ' + rec(t.tipo === 'RAP' ? 'RAP001' : 'EXE001') + '<span class="s">Fonte ' + esc(t.fonte) + ' · ' + esc(t.acao) + ' · ND ' + esc(t.nd) + ' · PI ' + esc(t.pi) + '</span></span><span class="v"><b style="color:' + (falta ? 'var(--vermelho)' : 'inherit') + '">' + brl(t.saldo) + '</b><span class="s"> ' + (falta ? 'insuficiente' : 'saldo') + '</span></span></label>'; }).join('') : '<div class="msg aviso">Nenhuma NE ligada a este instrumento. Use as NEs sugeridas pelo CNPJ ou informe a NE abaixo.</div>') +
+    '<div class="tudo"><div style="font-size:13px;font-weight:600;color:#3d5a4b;margin:4px 0 8px">NE para o pagamento · saldo livre (Tesouro D-1 − demandas em andamento)</div>' +
+    (c.nes.length ? c.nes.map(function(t){ var L = livreNe(t, pid), falta = L.livre < valor; return '<label class="ne' + (t.ne === sel ? ' sel' : '') + '"><input type="radio" name="ne" value="' + esc(t.ne) + '"' + (t.ne === sel ? ' checked' : '') + '><span><b>' + esc(t.ne) + '</b> ' + rec(t.tipo === 'RAP' ? 'RAP001' : 'EXE001') + '<span class="s">Fonte ' + esc(t.fonte) + ' · ' + esc(t.acao) + ' · ND ' + esc(t.nd) + ' · PI ' + esc(t.pi) + '</span></span><span class="v"><b style="color:' + (falta ? 'var(--vermelho)' : 'inherit') + '" title="Tesouro D-1 ' + brl(L.tes) + ' − comprometido ' + brl(L.comp) + '">' + brl(L.livre) + '</b><span class="s"> ' + (falta ? 'livre insuficiente' : 'livre') + (L.comp > 0.004 ? ' · Tesouro ' + brl(L.tes) + ' − ' + brl(L.comp) + ' em andamento' : '') + '</span></span></label>'; }).join('') : '<div class="msg aviso">Nenhuma NE ligada a este instrumento. Use as NEs sugeridas pelo CNPJ ou informe a NE abaixo.</div>') +
     ((i.nes_sugeridas || []).length ? '<div style="margin:10px 0 4px;font-size:12.5px;font-weight:700;color:#3d5a4b">NEs no nome deste CNPJ com saldo (sugeridas)</div>' + i.nes_sugeridas.map(function(n){ var t = IX.tes[n + '|' + i.ug] || {}; return '<div class="ne" style="cursor:default"><span><b>' + esc(n) + '</b> ' + rec(t.tipo === 'RAP' ? 'RAP001' : 'EXE001') + '<span class="s">Fonte ' + esc(t.fonte || '') + ' · ' + esc(t.acao || '') + ' · ND ' + esc(t.nd || '') + '</span></span><span class="v"><b>' + brl(t.saldo) + '</b> <button class="bt peq" type="button" data-vinc-ne="' + esc(n) + '">Vincular</button></span></div>'; }).join('') : '') +
     '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:10px"><label class="campo" style="margin:0">Informar NE<input id="vinc-ne" placeholder="' + D.ano + 'NE000123" style="text-transform:uppercase"></label><label class="campo" style="margin:0;flex:1 1 260px">Justificativa <span class="s" style="display:inline">(só NE do Banco do Brasil: multa, juros, encargos)</span><input id="vinc-just"></label><button class="bt sec" type="button" data-vinc-ne="">Vincular NE</button></div>' +
     '<p class="rodape" style="margin:6px 0 0">A NE tem que estar no nome do favorecido (mesmo CNPJ). Exceção: Banco do Brasil (00.000.000/0001-91) para multa, juros e encargos, com justificativa.</p></div>' +

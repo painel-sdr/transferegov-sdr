@@ -5,6 +5,8 @@
  *     Diferença do oficial: demanda sem NE pode ir para "aguardar empenho" (reforço); ao financeiro continua exigindo NE.
  *     Velocidade: índice de NEs (cruzamento instantâneo), base pronta em cache por 10 min (limpa a cada gravação),
  *     a fila de gravação é liberada antes de montar a resposta, CONFIG lida uma vez.
+ *     Tesouro D-1: carga única às 8h (rode ligarRodadas uma vez); saldo livre da NE = Tesouro − demandas comprometidas;
+ *     ações de pagamento devolvem só a aba PAGAMENTOS (resposta rápida).
  *
  * ATUALIZAR A PARTIR DA VERSÃO 1 (uma vez):
  *  1. Apps Script da planilha BASE EXECUÇÃO 2027 › apague tudo e cole este arquivo › Salvar.
@@ -560,9 +562,13 @@ function doPost(e) {
     const f = acoes[p.acao];
     const r = f ? f(u, p) : { ok: false, msg: 'Ação desconhecida.' };
     SpreadsheetApp.flush();
-    if (r.ok && p.acao !== 'buscaTesouro') limparCacheDados();
+    const soPag = ACOES_PAG.indexOf(p.acao) >= 0;
+    if (r.ok && !soPag && p.acao !== 'buscaTesouro') limparCacheDados();
     try { lock.releaseLock(); } catch (x) {}   // 06/12/2026: solta a fila antes de montar a resposta (com 100 pessoas, ninguém espera a base dos outros)
-    if (r.ok && p.devolver) r.dados = dados(u);   // já devolve a base atualizada: uma ida ao servidor em vez de duas
+    if (r.ok && p.devolver) {
+      if (soPag) { let pg = lerTudo('PAGAMENTOS'); if (u.perfil === 'EXECUTOR') pg = pg.filter(x => igual(x.executor, u.email)); r.parcial = { pagamentos: pg, ddo: u.perfil === 'EXECUTOR' ? [] : (p.acao === 'ddo' ? lerTudo('DDO') : null) }; }
+      else r.dados = dados(u);   // mexeu em instrumento/previsão/Tesouro: base inteira
+    }
     return json(r);
   } catch (err) {
     return json({ ok: false, msg: 'Erro: ' + err.message });
@@ -636,15 +642,15 @@ function baseDados() {
     i.nes_sugeridas = d.length === 14 ? [...new Set(porDoc[i.ug + '|' + d] || [])].filter(n => i.nes_vinculadas.indexOf(n) < 0) : [];
     i.cnpj = mascarar(i.cnpj); });
   const usadas = {}; inst.forEach(i => i.nes_vinculadas.concat(i.nes_sugeridas).forEach(x => usadas[x] = 1));
-  const b = { inst: inst, pags: lerTudo('PAGAMENTOS'), previsao: lerTudo('PREVISAO'), ddo: lerTudo('DDO'), tes: tes.filter(t => usadas[t.ne]), totalTesouro: tes.length,
+  const b = { inst: inst, previsao: lerTudo('PREVISAO'), tes: tes.filter(t => usadas[t.ne]), totalTesouro: tes.length,
     usu: usu.filter(x => String(x.ativo).toUpperCase() !== 'NÃO'), cfg: cfg };
   const txt = JSON.stringify(b), TAM = 45000, qt = Math.ceil(txt.length / TAM);
   if (qt <= 200) { const o = {}; for (let i = 0; i < qt; i++) o['dad_' + i] = txt.slice(i * TAM, (i + 1) * TAM); o.dad_n = String(qt); try { c.putAll(o, CACHE_DADOS_SEG); } catch (e) {} }
   return b;
 }
 function dados(u) {
-  const b = baseDados();
-  let inst = b.inst, pags = b.pags, tes = b.tes;
+  const b = baseDados();   // instrumentos, previsão, Tesouro D-1 e usuários: em cache
+  let inst = b.inst, pags = lerTudo('PAGAMENTOS'), tes = b.tes;   // pagamentos: sempre na hora (aba pequena)
   if (u.perfil === 'EXECUTOR') {
     pags = pags.filter(p => igual(p.executor, u.email));
     const ids = {}; pags.forEach(p => ids[p.instrumento_id] = 1);
@@ -657,10 +663,21 @@ function dados(u) {
   ANO_EXEC = Number(b.cfg.ANO) || 2027;
   return {
     ok: true, eu: u, ano: ano(), equipeOrc: equipeOrc, competencias: competenciasDoAno(), nomeUg: NOME_UG,
-    instrumentos: inst, previsao: b.previsao, pagamentos: pags, ddo: u.perfil === 'EXECUTOR' ? [] : b.ddo,
+    instrumentos: inst, previsao: b.previsao, pagamentos: pags, ddo: u.perfil === 'EXECUTOR' ? [] : lerTudo('DDO'),
     tesouro: tes, totalTesouro: b.totalTesouro,
     equipe: equipe, importacao: b.cfg.ULTIMA_IMPORTACAO || '', carga: b.cfg.ULTIMA_CARGA || '', conferencia: b.cfg.ULTIMA_CONFERENCIA || '', agora: agora()
   };
+}
+
+/* 06/12/2026 · Tesouro é D-1 (carga uma vez por dia). Entre uma carga e outra o painel só calcula:
+   saldo livre da NE = saldo do Tesouro − demandas já comprometidas com ela (enviadas, distribuídas, informadas, a ajustar). */
+const ACOES_PAG = ['demanda', 'receber', 'distribuirOrc', 'distribuir', 'devolver', 'pago', 'repetir', 'desfazer', 'ddo'];
+const SIT_COMPROMETE = ['SALDO_OK', 'DISTRIBUIDO', 'INFORMADO', 'AJUSTAR'];
+function saldoLivreNe(ne, ug, excetoId) {
+  const tes = tesouroEmCache().filter(t => String(t.ne).toUpperCase() === String(ne).toUpperCase() && String(t.ug) === String(ug)).reduce((a, t) => a + num(t.saldo), 0);
+  const ugDe = {}; lerTudo('INSTRUMENTOS').forEach(i => ugDe[i.id] = String(i.ug));
+  const comp = lerTudo('PAGAMENTOS').filter(p => p.id !== excetoId && SIT_COMPROMETE.indexOf(p.situacao) >= 0 && String(p.ne).toUpperCase() === String(ne).toUpperCase() && ugDe[p.instrumento_id] === String(ug)).reduce((a, p) => a + num(p.valor), 0);
+  return { tesouro: tes, comprometido: comp, livre: tes - comp };
 }
 
 /* 06/12/2026 · regra da NE (princípio orçamentário): a NE tem que estar no nome do favorecido do instrumento (mesmo CNPJ).
@@ -783,9 +800,9 @@ function preencherPelaNe() {
 /** Rode UMA vez (na conta dona): troca os acionadores da rotina por 3 rodadas diárias, 8h, 14h e 16h. */
 function ligarRodadas() {
   ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'rotinaDiaria').forEach(t => ScriptApp.deleteTrigger(t));
-  [8, 14, 16].forEach(h => ScriptApp.newTrigger('rotinaDiaria').timeBased().everyDays(1).atHour(h).inTimezone('America/Sao_Paulo').create());
-  toast('Rotina ligada: 8h, 14h e 16h.');
-  return 'Rotina ligada: 8h, 14h e 16h.';
+  [8].forEach(h => ScriptApp.newTrigger('rotinaDiaria').timeBased().everyDays(1).atHour(h).inTimezone('America/Sao_Paulo').create());   // 06/12/2026: Tesouro é D-1, uma carga por dia
+  toast('Rotina ligada: uma vez por dia, às 8h.');
+  return 'Rotina ligada: uma vez por dia, às 8h.';
 }
 
 /* ---- ações ---- */
@@ -885,7 +902,8 @@ function registrarDemanda(u, p) {
   // 06/12/2026: sem NE só pode ir para "aguardar empenho" (reforço); ao financeiro nunca vai sem NE
   if (!t && (p.saldoOk || p.ne)) return { ok: false, msg: p.saldoOk ? 'Sem NE não vai ao financeiro. Escolha a NE com saldo ou use "aguardar empenho".' : 'Escolha a NE (da mesma UG do instrumento).' };
   if (!(num(p.valor) > 0)) return { ok: false, msg: 'Informe o valor.' };
-  if (t && p.saldoOk) { const r = regraNe(i, t, p.obs); if (!r.ok) return r; }
+  if (t && p.saldoOk) { const r = regraNe(i, t, p.obs); if (!r.ok) return r;
+    const sl = saldoLivreNe(t.ne, i.ug, p.id); if (sl.livre + 0.01 < num(p.valor)) return { ok: false, msg: 'Saldo livre da ' + t.ne + ' é R$ ' + sl.livre.toFixed(2).replace('.', ',') + ' (Tesouro D-1 ' + sl.tesouro.toFixed(2).replace('.', ',') + ' − já comprometido ' + sl.comprometido.toFixed(2).replace('.', ',') + '). Use "aguardar empenho" ou outra NE.' }; }
   const o = { instrumento_id: i.id, competencia: p.competencia, processo_pagamento: p.processo, area_demandante: p.area || '', valor: num(p.valor), ne: t ? t.ne : '', recurso: t ? (t.tipo === 'RAP' ? 'RAP001' : 'EXE001') : '', fonte: t ? t.fonte : '', obs_orcamento: p.obs || '', orcamento_por: u.email, orcamento_em: agora(), situacao: p.saldoOk ? SIT.SALDO_OK : SIT.REFORCO };
   garantirCabecalhos(['PAGAMENTOS']);
   if (p.id) {
