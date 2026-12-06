@@ -364,7 +364,12 @@ function acao(o, ok, depois){
     document.body.classList.remove('atualizando');
     if(!r.ok){ aviso(r.msg || 'Não deu certo.', true); reativar(); return; }
     aviso(typeof ok === 'function' ? ok(r) : ok); if(depois) depois(r);
-    if(r.parcial){ D.pagamentos = r.parcial.pagamentos; if(r.parcial.ddo) D.ddo = r.parcial.ddo; ls(K_DADOS, D); montar(); return; }   // só os pagamentos mudaram: atualiza na hora
+    if(r.parcial){
+      var pz = r.parcial.pedaco;
+      if(pz){ D.instrumentos = D.instrumentos.filter(function(i){ return pz.ids.indexOf(i.id) < 0; }).concat(pz.instrumentos); D.tesouro = D.tesouro.concat(pz.tesouro || []);
+        if(pz.previsao) D.previsao = D.previsao.filter(function(x){ return pz.ids.indexOf(x.instrumento_id) < 0; }).concat(pz.previsao); }
+      if(r.parcial.pagamentos) D.pagamentos = r.parcial.pagamentos; if(r.parcial.ddo) D.ddo = r.parcial.ddo;
+      ls(K_DADOS, D); montar(); return; }   // só o que mudou: atualiza na hora   // só os pagamentos mudaram: atualiza na hora
     if(r.dados && r.dados.ok){ D = r.dados; ls(K_DADOS, r.dados); montar(); return; }   // base já veio na resposta
     return carregar(false);
   }).catch(function(e){ document.body.classList.remove('atualizando'); if(e.message !== 'sessão'){ aviso('Falha de conexão.', true); reativar(); } });

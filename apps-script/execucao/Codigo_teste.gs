@@ -431,12 +431,15 @@ function baixarCsv(nome) {
 }
 /** Acrescenta no fim do cabeçalho as colunas novas (versões novas do código), sem mexer nas que já existem. */
 function garantirCabecalhos(so) {
+  const pr = PropertiesService.getScriptProperties(), ch = 'CAB_' + (so || ['tudo']).join('_');
+  if (so && pr.getProperty(ch) === VERSAO) return;   // 06/12/2026: não relê o cabeçalho a cada gravação
   (so || Object.keys(ABAS)).forEach(n => {
     const s = sh(n); if (!s) return;
     const atual = s.getRange(1, 1, 1, Math.max(1, s.getLastColumn())).getValues()[0].filter(String);
     const falta = ABAS[n].filter(c => atual.indexOf(c) < 0);
     if (falta.length) s.getRange(1, atual.length + 1, 1, falta.length).setValues([falta]).setFontWeight('bold').setBackground('#155a30').setFontColor('#ffffff');
   });
+  if (so) pr.setProperty(ch, String(VERSAO));
 }
 function importarCadastro(u) {
   if (u && u.perfil !== 'ADMIN') return { ok: false, msg: 'Só o coordenador importa.' };
@@ -545,7 +548,7 @@ function simularLiquidacao(u) {
 
 /* =========================== API (painel) =========================== */
 
-const VERSAO = '2026-11-19c · atividade pela ND';
+const VERSAO = '2026-12-06 · teste · velocidade';
 function doGet() { return json({ ok: true, servico: 'execucao', versao: VERSAO, hora: new Date().toISOString() }); }
 
 function doPost(e) {
@@ -562,11 +565,14 @@ function doPost(e) {
     const f = acoes[p.acao];
     const r = f ? f(u, p) : { ok: false, msg: 'Ação desconhecida.' };
     SpreadsheetApp.flush();
-    const soPag = ACOES_PAG.indexOf(p.acao) >= 0;
-    if (r.ok && !soPag && p.acao !== 'buscaTesouro') limparCacheDados();
+    const soPag = ACOES_PAG.indexOf(p.acao) >= 0, umInst = ACOES_INST.indexOf(p.acao) >= 0 && (r.id || p.instrumento_id);
+    let pedaco = null;
+    if (r.ok && umInst) { try { pedaco = atualizarBaseInst([r.id || p.instrumento_id], p.acao !== 'vincularNe'); } catch (e) { limparCacheDados(); } }
+    else if (r.ok && !soPag && p.acao !== 'buscaTesouro') limparCacheDados();
     try { lock.releaseLock(); } catch (x) {}   // 06/12/2026: solta a fila antes de montar a resposta (com 100 pessoas, ninguém espera a base dos outros)
     if (r.ok && p.devolver) {
-      if (soPag) { let pg = lerTudo('PAGAMENTOS'); if (u.perfil === 'EXECUTOR') pg = pg.filter(x => igual(x.executor, u.email)); r.parcial = { pagamentos: pg, ddo: u.perfil === 'EXECUTOR' ? [] : (p.acao === 'ddo' ? lerTudo('DDO') : null) }; }
+      if (pedaco) r.parcial = { pedaco: pedaco, pagamentos: null };
+      else if (soPag) { let pg = lerTudo('PAGAMENTOS'); if (u.perfil === 'EXECUTOR') pg = pg.filter(x => igual(x.executor, u.email)); r.parcial = { pagamentos: pg, ddo: u.perfil === 'EXECUTOR' ? [] : (p.acao === 'ddo' ? lerTudo('DDO') : null) }; }
       else r.dados = dados(u);   // mexeu em instrumento/previsão/Tesouro: base inteira
     }
     return json(r);
@@ -631,21 +637,41 @@ function nesDoInstrumento(i, tes) {
 }
 const CACHE_DADOS_SEG = 600;
 function limparCacheDados() { try { CacheService.getScriptCache().remove('dad_n'); } catch (e) {} }
+let POR_DOC = null;
+function porDocTes(tes) { if (POR_DOC) return POR_DOC; POR_DOC = {}; tes.forEach(t => { const d = docDoFav(t.favorecido); if (d.length === 14 && num(t.saldo) > 0.004) (POR_DOC[t.ug + '|' + d] = POR_DOC[t.ug + '|' + d] || []).push(t.ne); }); return POR_DOC; }
+function prepInst(i, tes) {
+  i.nes_vinculadas = nesDoInstrumento(i, tes); const d = String(i.cnpj || '').replace(/\D/g, ''), pd = porDocTes(tes);
+  i.nes_sugeridas = d.length === 14 ? [...new Set(pd[i.ug + '|' + d] || [])].filter(n => i.nes_vinculadas.indexOf(n) < 0) : [];
+  i.cnpj = mascarar(i.cnpj); return i;
+}
+function gravarBaseCache(b) {
+  const c = CacheService.getScriptCache(), txt = JSON.stringify(b), TAM = 45000, qt = Math.ceil(txt.length / TAM);
+  if (qt <= 200) { const o = {}; for (let i = 0; i < qt; i++) o['dad_' + i] = txt.slice(i * TAM, (i + 1) * TAM); o.dad_n = String(qt); try { c.putAll(o, CACHE_DADOS_SEG); } catch (e) {} }
+}
+/** Depois de gravar instrumento/NE/previsão: refaz só esses instrumentos na base em cache e devolve o pedaço que mudou. */
+function atualizarBaseInst(ids, comPrev) {
+  const b = baseDados(), tes = tesouroEmCache();
+  const novos = lerTudo('INSTRUMENTOS').filter(i => ids.indexOf(i.id) >= 0).map(i => prepInst(i, tes));
+  b.inst = b.inst.filter(i => ids.indexOf(i.id) < 0).concat(novos);
+  const tem = {}; b.tes.forEach(t => tem[t.ne + '|' + t.ug] = 1);
+  const add = []; novos.forEach(i => i.nes_vinculadas.concat(i.nes_sugeridas).forEach(n => tes.filter(t => t.ne === n && String(t.ug) === String(i.ug)).forEach(t => { if (!tem[t.ne + '|' + t.ug]) { tem[t.ne + '|' + t.ug] = 1; add.push(t); } })));
+  b.tes = b.tes.concat(add);
+  let prev = null;
+  if (comPrev) { prev = lerTudo('PREVISAO').filter(x => ids.indexOf(x.instrumento_id) >= 0); b.previsao = b.previsao.filter(x => ids.indexOf(x.instrumento_id) < 0).concat(prev); }
+  gravarBaseCache(b);
+  return { instrumentos: novos, tesouro: add, previsao: prev, ids: ids };
+}
 function baseDados() {
   const c = CacheService.getScriptCache(), n = Number(c.get('dad_n') || 0);
   if (n) { const partes = c.getAll(Array.from({ length: n }, (_, i) => 'dad_' + i)); if (Object.keys(partes).length === n) { try { return JSON.parse(Array.from({ length: n }, (_, i) => partes['dad_' + i]).join('')); } catch (e) {} } }
   const tes = tesouroEmCache(), inst = lerTudo('INSTRUMENTOS'), usu = lerTudo('USUARIOS'), cfg = {};
   lerTudo('CONFIG').forEach(x => cfg[x.chave] = x.valor);
   // NEs sugeridas: mesma UG, no nome do mesmo CNPJ do instrumento, com saldo, ainda não ligadas (regra: NE no nome da empresa)
-  const porDoc = {}; tes.forEach(t => { const d = docDoFav(t.favorecido); if (d.length === 14 && num(t.saldo) > 0.004) (porDoc[t.ug + '|' + d] = porDoc[t.ug + '|' + d] || []).push(t.ne); });
-  inst.forEach(i => { i.nes_vinculadas = nesDoInstrumento(i, tes); const d = String(i.cnpj || '').replace(/\D/g, '');
-    i.nes_sugeridas = d.length === 14 ? [...new Set(porDoc[i.ug + '|' + d] || [])].filter(n => i.nes_vinculadas.indexOf(n) < 0) : [];
-    i.cnpj = mascarar(i.cnpj); });
+  inst.forEach(i => prepInst(i, tes));
   const usadas = {}; inst.forEach(i => i.nes_vinculadas.concat(i.nes_sugeridas).forEach(x => usadas[x] = 1));
   const b = { inst: inst, previsao: lerTudo('PREVISAO'), tes: tes.filter(t => usadas[t.ne]), totalTesouro: tes.length,
     usu: usu.filter(x => String(x.ativo).toUpperCase() !== 'NÃO'), cfg: cfg };
-  const txt = JSON.stringify(b), TAM = 45000, qt = Math.ceil(txt.length / TAM);
-  if (qt <= 200) { const o = {}; for (let i = 0; i < qt; i++) o['dad_' + i] = txt.slice(i * TAM, (i + 1) * TAM); o.dad_n = String(qt); try { c.putAll(o, CACHE_DADOS_SEG); } catch (e) {} }
+  gravarBaseCache(b);
   return b;
 }
 function dados(u) {
@@ -671,6 +697,7 @@ function dados(u) {
 
 /* 06/12/2026 · Tesouro é D-1 (carga uma vez por dia). Entre uma carga e outra o painel só calcula:
    saldo livre da NE = saldo do Tesouro − demandas já comprometidas com ela (enviadas, distribuídas, informadas, a ajustar). */
+const ACOES_INST = ['instrumento', 'vincularNe', 'previsao'];   // mexem num instrumento só: a base em cache é remendada, não refeita
 const ACOES_PAG = ['demanda', 'receber', 'distribuirOrc', 'distribuir', 'devolver', 'pago', 'repetir', 'desfazer', 'ddo'];
 const SIT_COMPROMETE = ['SALDO_OK', 'DISTRIBUIDO', 'INFORMADO', 'AJUSTAR'];
 function saldoLivreNe(ne, ug, excetoId) {
@@ -887,7 +914,7 @@ function salvarPrevisao(u, p) {
     if (r !== undefined) { v[r][2] = val; v[r][3] = u.email; v[r][4] = quando; mudou = true; }
     else novas.push({ instrumento_id: p.instrumento_id, competencia: it.competencia, valor: val, alterado_por: u.email, alterado_em: quando });
   });
-  if (mudou && v.length > 1) ps.getRange(2, 3, v.length - 1, 3).setValues(v.slice(1).map(x => [x[2], x[3], x[4]]));
+  if (mudou) Object.keys(onde).forEach(c => { const r = onde[c]; if (v[r][4] === quando) ps.getRange(r + 1, 3, 1, 3).setValues([[v[r][2], v[r][3], v[r][4]]]); });   // 06/12/2026: só as linhas alteradas (antes regravava a aba inteira)
   anexarVarios('PREVISAO', novas);
   hist(u, 'previsão ajustada', p.instrumento_id, (p.itens || []).length + ' competência(s)');
   return { ok: true };
@@ -1038,7 +1065,9 @@ function lerTudo(n) {
 function ymd(x) { return x instanceof Date ? Utilities.formatDate(x, 'America/Sao_Paulo', 'yyyy-MM-dd') : String(x || ''); }
 function compStr(x) { return x instanceof Date ? Utilities.formatDate(x, 'America/Sao_Paulo', 'yyyy-MM') : String(x || '').slice(0, 7); }
 /** Deixa a coluna competência como texto, para o Sheets não converter mais (uma vez por aba). */
-function competenciaComoTexto() {
+function competenciaComoTexto(forcar) {
+  const pr = PropertiesService.getScriptProperties(); if (!forcar && pr.getProperty('COMP_TEXTO') === '1') return;   // 06/12/2026: formatava a coluna inteira a cada gravação
+  pr.setProperty('COMP_TEXTO', '1');
   ['PREVISAO', 'PAGAMENTOS'].forEach(n => { const s = sh(n); if (!s) return; const c = s.getRange(1, 1, 1, s.getLastColumn()).getValues()[0].indexOf('competencia'); if (c >= 0) s.getRange(1, c + 1, s.getMaxRows(), 1).setNumberFormat('@'); });
 }
 function anexar(n, o) { sh(n).appendRow(ABAS[n].map(c => o[c] === undefined ? '' : o[c])); }
