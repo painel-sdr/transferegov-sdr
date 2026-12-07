@@ -674,8 +674,50 @@ def ted(pasta):
             acs |= {str(x[0]).upper() for x in o.get('nca') or [] if x[0]} | set(ACOES_EXTRA.get(o['n'], []))
             for a in acs - acoesSDR:
                 porAcaoRec[a].append(o['id'])
-    for e in ler(tp, 'ted_tesouro_ne.csv'):
+    # valor das NCs de cada TED por (UG favorecida, PTRES): linha da NC, NC inteira e NC por ND (varredura 07/12/2026).
+    # Quando o mesmo UG+PTRES tem mais de um TED, vale o TED cuja NC bate em valor com o empenho (ou com o grupo de empenhos
+    # do mesmo processo e data). Pesa mais que o processo escrito na descrição, que a unidade às vezes copia de outro TED
+    # (ex.: 939484 × 938758, Embrapa Meio Ambiente: 2022NE000798/799 citam o processo do 938758, mas somam a NC do 939484).
+    vNC = collections.defaultdict(set)
+    for o in linhas:
+        porNc, porNd, vis2 = collections.defaultdict(float), collections.defaultdict(float), set()
+        for x in (o['ncs'] or []) + ncT.get(ted_tesouro.chave_ted(o['n']) or '', []):
+            if (x[0], x[4], x[5], x[7]) in vis2:
+                continue
+            vis2.add((x[0], x[4], x[5], x[7]))
+            v_ = x[4] if isinstance(x[4], (int, float)) else f(x[4])
+            for pt in str(x[5] or '').split('|'):
+                k_ = (str(x[3]).strip(), pt.strip(), o['id'])
+                vNC[k_].add(round(v_, 2))
+                porNc[k_ + (x[0],)] += v_
+                porNd[k_ + (x[0], str(x[7]).strip())] += v_
+        for d_ in (porNc, porNd):
+            for k_, v_ in d_.items():
+                vNC[k_[:3]].add(round(v_, 2))
+    neRows = ler(tp, 'ted_tesouro_ne.csv')
+    vNe = lambda e: f(e['emp']) or round(f(e['rpp']) + f(e['rpnp']), 2)
+    grpNe = collections.defaultdict(float)
+    for e in neRows:
+        grpNe[(e['ug'], e['ptres'], dig(e['processo']), e['data'])] += vNe(e)
+    n_val = 0
+    for e in neRows:
         cand = [porId[i] for i in idx.get((e['ug'], e['ptres']), ())]
+        if len(cand) > 1:
+            vv = {round(vNe(e), 2), round(grpNe[(e['ug'], e['ptres'], dig(e['processo']), e['data'])], 2)} - {0.0}
+            mv = [o for o in cand if vv & vNC.get((e['ug'], e['ptres'], o['id']), set())]
+            if len(mv) == 1:
+                n_val += 1
+                o = mv[0]
+                v = [f(e['emp']), f(e['liq']), f(e['pago']), round(f(e['rpp']) + f(e['rpnp']), 2)]
+                n_lig += 1
+                o['nes'].append([e['ne'], e['data'], e['fav_nome'] or e['fav'], e['ptres'], e['pi'], e['nd'], v[0], v[1], v[2], v[3], e['desc'][:220], 0, ''])
+                if (e['ug'], e['ne']) not in o['_obv']:
+                    o['_obv'].add((e['ug'], e['ne']))
+                    pg_ = obIdx.get((e['ug'], e['ne']), [])
+                    o['obs'].extend(pg_)
+                    o['obT'] = round(o['obT'] + sum(x[4] for x in pg_), 2)
+                o['neT'] = [round(a_ + b_, 2) for a_, b_ in zip(o['neT'], v)]
+                continue
         if not cand and e['ug'] in UGS_SDR and e.get('acao', '').upper() in porAcaoRec:
             cand = [porId[i] for i in porAcaoRec[e['acao'].upper()]]
         # empenho que cita o nº do TED (ou o processo SEI) na descrição, da UG que recebeu: vale mesmo sem NC ligada
@@ -747,7 +789,7 @@ def ted(pasta):
         o['nes'] = sorted(o['nes'], key=lambda x: (x[1][6:10], x[1][3:5], x[1][:2]), reverse=True)[:60]
         o['obs'] = sorted(o.get('obs') or [], key=lambda x: (x[1][6:10], x[1][3:5], x[1][:2]), reverse=True)[:120]
         o.pop('_obv', None)
-    print(f'empenhos ligados a TED: {n_lig} · descartados por citar outro instrumento: {n_fora}', flush=True)
+    print(f'empenhos ligados a TED: {n_lig} (pelo valor da NC: {n_val}) · descartados por citar outro instrumento: {n_fora}', flush=True)
     # ---- ajustes da equipe (aba TED ATUALIZADA): valem sobre a API e o Tesouro (a API guarda só a vigência original)
     pdata = lambda v: datetime.datetime.strptime(v[:10], '%d/%m/%Y').date() if re.match(r'\d{2}/\d{2}/\d{4}', v or '') else None
     aj = {x['ted'].upper(): x for x in ler(tp, 'ted_ajustes.csv')}

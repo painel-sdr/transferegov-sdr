@@ -6,7 +6,8 @@ Uso: python scripts/lgpd.py saida
 """
 import csv, gzip, io, json, os, re, sys
 
-CPF = re.compile(r'(?<![\d./-])(\d{3})\.?(\d{3})\.?(\d{3})-?(\d{2})(?!\d|[.,]\d)')
+# não mascara o que vem seguido de "/AAAA" (número de processo SEI, ex.: 04035.000019/2021-42, que às vezes chega escrito 040.350.000-19/2021-42)
+CPF = re.compile(r'(?<![\d./-])(\d{3})\.?(\d{3})\.?(\d{3})-?(\d{2})(?!\d|[.,]\d|/\d{4})')
 
 
 def cpf_valido(d):
