@@ -12,8 +12,10 @@ jobs:
           mkdir -p d && cd d
           curl -sL "https://docs.google.com/spreadsheets/d/1_RUExAfrzACboP-haD8kPhCFDa94LeslU8qpM62L-GU/export?format=csv&gid=1204904051" -o exe.csv
           curl -sL "https://docs.google.com/spreadsheets/d/1_RUExAfrzACboP-haD8kPhCFDa94LeslU8qpM62L-GU/export?format=csv&gid=1507893746" -o log.csv
-          curl -sL "https://docs.google.com/spreadsheets/d/e/2PACX-1vQKh5V--GBdjC4s_pi01Z5V-o_Ok0tz2z80Aa0cTtY6Ne_4clOQ2G5fqR8a0rWHHjbQ06UZRP4MXI0b/pub?gid=668450794&single=true&output=csv" -o ctr.csv
-          wc -l *.csv; head -c 300 ctr.csv; gzip -9 exe.csv
+          curl -sL "https://docs.google.com/spreadsheets/d/e/2PACX-1vRyLjeoCobYSRx7o3tiZ7fvj4-FhvKnGiSVxoA8l6yD2CqfJsUidxWN00jLuFpBMrFL6MesSdYuWnrb/pub?gid=398374446&single=true&output=csv" -o rap.csv
+          curl -sL "https://docs.google.com/spreadsheets/d/e/2PACX-1vRyLjeoCobYSRx7o3tiZ7fvj4-FhvKnGiSVxoA8l6yD2CqfJsUidxWN00jLuFpBMrFL6MesSdYuWnrb/pub?gid=1047763805&single=true&output=csv" -o exeg.csv
+          gzip -9 rap.csv exeg.csv
+          wc -l *.csv; gzip -9 exe.csv
           git init -q && git checkout -q -b diag-conv-saida
           git config user.name robo-transferegov && git config user.email robo-transferegov@users.noreply.github.com
           git add -A && git commit -q -m diag && git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" diag-conv-saida
