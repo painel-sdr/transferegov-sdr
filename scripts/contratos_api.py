@@ -58,7 +58,8 @@ def base_contratos():
     return out
 ARQ = {
     'ctr': ['ID contrato (API)', 'UG atual', 'UG de origem', 'Nome UG origem', 'Nº contrato', 'Tipo', 'Categoria', 'Modalidade', 'Situação', 'Fornecedor', 'CNPJ/CPF',
-            'Processo', 'Objeto', 'Início vigência', 'Fim vigência', 'Valor inicial', 'Valor global', 'Valor acumulado', 'Nº parcelas', 'Valor parcela', 'Link transparência', 'Consultado em', 'Na Base Contratos', 'Unidade (Base)'],
+            'Processo', 'Objeto', 'Início vigência', 'Fim vigência', 'Valor inicial', 'Valor global', 'Valor acumulado', 'Nº parcelas', 'Valor parcela', 'Link transparência', 'Consultado em', 'Na Base Contratos', 'Unidade (Base)',
+            'Amparo legal', 'Nº compra', 'Unidade da compra', 'Subtipo'],   # 07/12/2026: para o script da planilha Controle CEPLAC
     'emp': ['ID contrato (API)', 'UG contrato', 'Nº contrato', 'UG da NE', 'Nota de empenho', 'Plano interno', 'Data emissão'],
     'fat': ['ID contrato (API)', 'UG contrato', 'Nº contrato', 'Nº fatura', 'Emissão', 'Vencimento', 'Valor (− glosa)', 'Situação', 'Data liquidação', 'NP / documento SIAFI'],
     'his': ['ID contrato (API)', 'UG contrato', 'Nº contrato', 'Tipo do termo', 'Nº do termo', 'Data assinatura', 'Fim vigência', 'Valor global (novo)', 'Observação',
@@ -179,6 +180,14 @@ def link_edital(idc):
     # 10724903000179-1-000062/2025  ->  https://pncp.gov.br/app/editais/10724903000179/2025/62
     mm = re.match(r'(\d{14})-\d+-0*(\d+)/(\d{4})', idc or '')
     return f'https://pncp.gov.br/app/editais/{mm.group(1)}/{mm.group(3)}/{mm.group(2)}' if mm else ''
+
+
+def _txt(v):
+    """Campo da API que pode vir como texto, número ou objeto ({codigo, nome_resumido} / lista)."""
+    if v is None: return ''
+    if isinstance(v, dict): return ' - '.join(str(v.get(k)) for k in ('codigo', 'nome_resumido', 'nome', 'descricao') if v.get(k)).strip() or str(v)
+    if isinstance(v, list): return '; '.join(_txt(x) for x in v)
+    return str(v).strip()
 
 
 def num(s):
@@ -368,7 +377,8 @@ def main():
         L['ctr'].append([c['id'], c['_ug'], o.get('codigo'), o.get('nome_resumido'), c.get('numero'), c.get('tipo'), c.get('categoria'), c.get('modalidade'), c.get('situacao'),
                          c['fornecedor'].get('nome'), c['fornecedor'].get('cnpj_cpf_idgener'), c.get('processo'), (c.get('objeto') or '').strip(), c.get('vigencia_inicio'), c.get('vigencia_fim'),
                          br(num(c.get('valor_inicial'))), br(num(c.get('valor_global'))), br(num(c.get('valor_acumulado'))), c.get('num_parcelas'), br(num(c.get('valor_parcela'))),
-                         f"https://contratos.comprasnet.gov.br/transparencia/contratos/{c['id']}", HOJE, 'SIM' if c.get('_base') else '', c.get('_unid', '')])
+                         f"https://contratos.comprasnet.gov.br/transparencia/contratos/{c['id']}", HOJE, 'SIM' if c.get('_base') else '', c.get('_unid', ''),
+                         _txt(c.get('amparo_legal')), _txt(c.get('licitacao_numero') or c.get('numero_compra')), _txt(c.get('unidade_compra')), _txt(c.get('subtipo'))])
         for e in d['empenhos'] if isinstance(d['empenhos'], list) else []:
             L['emp'].append(ch + [e.get('unidade_gestora'), e.get('numero'), (e.get('planointerno') or '')[:60], e.get('data_emissao')])
         for f in d['faturas'] if isinstance(d['faturas'], list) else []:
