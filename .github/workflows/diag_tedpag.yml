@@ -1,0 +1,43 @@
+name: Diag TED pagamentos (Portal)
+on:
+  push:
+    branches: [diag-tedpag]
+permissions:
+  contents: write
+jobs:
+  ano:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        ano: [2022, 2023, 2024, 2025, 2026]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: |
+          git fetch -q --depth 1 origin dados
+          git show FETCH_HEAD:ted/ted_tesouro_ne.csv > ne.csv
+          python scripts/ted_pag_portal.py ${{ matrix.ano }} saida ne.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tp-${{ matrix.ano }}
+          path: saida
+  publicar:
+    needs: ano
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: d
+      - run: |
+          cd d && find . -type f -exec mv {} . \; ; find . -mindepth 1 -type d -empty -delete
+          git init -q && git checkout -q -b diag-tedpag-saida
+          git config user.name robo-transferegov && git config user.email robo-transferegov@users.noreply.github.com
+          git add -A && git commit -q -m diag && git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" diag-tedpag-saida
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
