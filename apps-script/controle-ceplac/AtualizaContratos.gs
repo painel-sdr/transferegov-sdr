@@ -16,8 +16,12 @@
  *   C Local e D Formalização ← só preenche quando estão vazios (linha nova); os já classificados ficam
  *   F Categoria ← ATIVO (vigente ou indeterminado) / ENCERRADO (vigência acabou)
  *   N Dias a vencer ← Vig. Fim − hoje, ou "Indeterminado"
- *   Q Valor mensal ← com prazo: Valor global ÷ meses de duração · indeterminado: Valor global ÷ 12
- *   P Valor anual ← duração ≥ 12 meses: Q × 12 · menor que 12: Valor global · indeterminado: Valor global
+ *   Valor Global do Contratos.gov.br é o do PERÍODO VIGENTE (contrato ou última prorrogação), não do contrato inteiro.
+ *   Início do Período Atual · Valor Pago no Período · Saldo do Período (Global − Pago no Período) · Valor Pago Total
+ *     ← robô (Portal da Transparência 2014–2025 + Tesouro do ano). Indeterminado: período = ano atual e saldo "—".
+ *   Valor Mensal ← Valor global ÷ meses do período vigente · indeterminado: Valor global ÷ 12
+ *   Valor Anual ← período ≥ 12 meses: mensal × 12 · menor que 12: Valor global · indeterminado: Valor global
+ *   Indeterminado = sem data fim, 31/12/2099 ou fim a mais de 20 anos (água/energia).
  *   "Qtd. Meses AAAA Previstos" ← meses do ano AAAA em que o contrato está vigente (mesmo parte do mês);
  *                                  indeterminado vai até 31/12 do ano
  *   "Previsão Gastos AAAA" ← Q × meses do ano
@@ -30,6 +34,7 @@
  */
 const CTR_URL = 'https://raw.githubusercontent.com/painel-sdr/transferegov-sdr/dados/contratos_api_ctr.csv';
 const EMP_URL = 'https://raw.githubusercontent.com/painel-sdr/transferegov-sdr/dados/contratos_api_emp.csv';
+const PAGO_URL = 'https://raw.githubusercontent.com/painel-sdr/transferegov-sdr/dados/contratos_pago.csv';   // pago por contrato (Portal 2014–2025 + Tesouro do ano)
 const CTR_ABA = 'Base Contratos', CTR_LOG = 'Log atualização', CTR_UG = '130010', CTR_UG_TXT = '130010 - CEPLAC/DIRET/DF';
 const AMARELO = '#fff2a8';
 const UF_DA_UG = { '130122': 'BA', '130125': 'AM', '130126': 'PA', '130127': 'ES', '130128': 'RO', '130129': 'MT' };
@@ -97,6 +102,7 @@ function atualizarContratos() {
     const ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName(CTR_ABA);
     if (!sh) throw new Error('Aba "' + CTR_ABA + '" não encontrada.');
     const api = lerCsv(CTR_URL).filter(c => String(c['UG atual']) === CTR_UG), emp = lerCsv(EMP_URL);
+    let pago = {}; try { lerCsv(PAGO_URL).forEach(p => pago[p['ID contrato (API)']] = p); } catch (e) { pago = null; }   // sem o arquivo: não mexe nas colunas de pago
     const hoje = new Date(); hoje.setHours(0, 0, 0, 0); const anoAtual = hoje.getFullYear();
 
     // colunas pelo título (independe de posição)
@@ -105,7 +111,8 @@ function atualizarContratos() {
     const C = { num: col('Número do Contrato'), ug: col('Unidade Gestora Origem do Contrato'), local: col('Local de Atuação'), form: col('Formalização'), cat: col('Categoria'),
       cnpj: col('CNPJ'), forn: col('Fornecedor'), proc: col('Processo Raiz'), obj: col('Objeto'), ini: col('Vig. Início'), fim: col('Vig. Fim'), dias: col('Dias a Vencer'),
       glob: col('Valor Global'), anual: col('Valor Anual 12 meses'), mens: col('Valor Mensal'), modal: col('Modalidade da Compra'), amparo: col('Amparo Legal'),
-      ncompra: col('Número Compra'), ucompra: col('Unidade da Compra') };
+      ncompra: col('Número Compra'), ucompra: col('Unidade da Compra'),
+      perIni: col('Início do Período Atual'), pagoPer: col('Valor Pago no Período'), saldoPer: col('Saldo do Período'), pagoTot: col('Valor Pago Total') };
     ['num', 'cnpj', 'glob'].forEach(k => { if (C[k] < 0) throw new Error('Coluna não encontrada: ' + k); });
     const anos = [];   // colunas por ano: meses, previsão, empenho execução, empenho RP
     cab.forEach((t, i) => { let m;
@@ -134,8 +141,9 @@ function atualizarContratos() {
 
     function calcula(c, linhaAtual) {   // devolve {índice: valor} das colunas automáticas
       const o = {}, ini = dataISO(c['Início vigência']); let fim = dataISO(c['Fim vigência']);
-      const indet = !fim || fim.getFullYear() >= 2099; if (indet) fim = null;
-      const glob = numBR(c['Valor global']) || 0, dur = indet ? null : mesesDuracao(ini, fim);
+      const indet = !fim || fim.getFullYear() >= 2099 || fim.getFullYear() > hoje.getFullYear() + 20; if (indet) fim = null;
+      const pg = pago ? (pago[c['ID contrato (API)']] || {}) : null, perIni = (pg && dataISO(pg['Início período atual'])) || ini;
+      const glob = numBR(c['Valor global']) || 0, dur = indet ? null : mesesDuracao(perIni, fim);   // valor global é do período vigente
       const mens = indet ? r2(glob / 12) : r2(glob / dur), anual = indet ? glob : (dur >= 12 ? r2(mens * 12) : glob);
       const set = (k, v) => { if (k >= 0) o[k] = v; };
       set(C.num, c['Nº contrato']); set(C.ug, CTR_UG_TXT);
@@ -147,6 +155,8 @@ function atualizarContratos() {
       set(C.ini, ini || ''); set(C.fim, indet ? 'Indeterminado' : fim);
       set(C.dias, indet ? 'Indeterminado' : Math.round((fim - hoje) / 86400000));
       set(C.glob, glob); set(C.anual, anual); set(C.mens, mens);
+      if (pg) { const pp = Number(pg['Pago no período'] || 0), pt = Number(pg['Pago total'] || 0);
+        set(C.perIni, perIni || ''); set(C.pagoPer, r2(pp)); set(C.saldoPer, indet ? '—' : r2(glob - pp)); set(C.pagoTot, r2(pt)); }
       set(C.modal, c['Modalidade'] || ''); if (c['Amparo legal'] !== undefined) set(C.amparo, c['Amparo legal']);
       if (c['Nº compra'] !== undefined) set(C.ncompra, c['Nº compra']); if (c['Unidade da compra'] !== undefined) set(C.ucompra, c['Unidade da compra']);
       const nes = (nesDe[c['ID contrato (API)']] || []).slice().sort();
@@ -177,10 +187,11 @@ function atualizarContratos() {
     const idxAuto = new Set(); Object.keys(C).forEach(k => { if (C[k] >= 0 && ['local', 'form'].indexOf(k) < 0) idxAuto.add(C[k]); }); anos.forEach(a => idxAuto.add(a.i));
     if (C.local >= 0) idxAuto.add(C.local); if (C.form >= 0) idxAuto.add(C.form);
     if (nLin) idxAuto.forEach(i => sh.getRange(2, i + 1, nLin, 1).setValues(vals.map(l => [l[i]])));
+    if (nLin && C.saldoPer >= 0) sh.getRange(2, C.saldoPer + 1, nLin, 1).setFontColors(vals.map(l => [typeof l[C.saldoPer] === 'number' && l[C.saldoPer] < -0.01 ? '#c5221f' : '#000000']));   // saldo negativo em vermelho: conferir
 
     // 2) contratos novos: vigentes e com NE do ano atual ou do anterior
     const novos = api.filter(c => !usados[c['ID contrato (API)']]).filter(c => {
-      const fim = dataISO(c['Fim vigência']), indet = !fim || fim.getFullYear() >= 2099;
+      const fim = dataISO(c['Fim vigência']), indet = !fim || fim.getFullYear() >= 2099 || fim.getFullYear() > anoAtual + 20;
       const nes = nesDe[c['ID contrato (API)']] || [];
       const ini = dataISO(c['Início vigência']), umAno = new Date(hoje.getFullYear() - 1, hoje.getMonth(), hoje.getDate());
       // contrato velho (ex.: água de 2017/2022 já substituído) só entra se tiver NE do ano atual; contrato recente (até 12 meses) entra mesmo sem NE
