@@ -106,13 +106,16 @@ function atualizarContratos() {
     const hoje = new Date(); hoje.setHours(0, 0, 0, 0); const anoAtual = hoje.getFullYear();
 
     // colunas pelo título (independe de posição)
-    const ult = sh.getLastColumn(), cab = sh.getRange(1, 1, 1, ult).getValues()[0].map(semAc);
-    const col = t => cab.indexOf(semAc(t));
+    const nt = t => semAc(t).replace(/\s+/g, ' ').trim();   // título com quebra de linha ou espaço duplo vale igual
+    const ult = sh.getLastColumn(), cab = sh.getRange(1, 1, 1, ult).getValues()[0].map(nt);
+    // título exato; senão, o que começa com ele (ex.: "Valor Global Período Vigente", "Início do Período Atual (Contrato ou…)")
+    const col = (...ts) => { for (const t of ts) { const i = cab.indexOf(nt(t)); if (i >= 0) return i; }
+      for (const t of ts) { const i = cab.findIndex(c => c.startsWith(nt(t))); if (i >= 0) return i; } return -1; };
     const C = { num: col('Número do Contrato'), ug: col('Unidade Gestora Origem do Contrato'), local: col('Local de Atuação'), form: col('Formalização'), cat: col('Categoria'),
       cnpj: col('CNPJ'), forn: col('Fornecedor'), proc: col('Processo Raiz'), obj: col('Objeto'), ini: col('Vig. Início'), fim: col('Vig. Fim'), dias: col('Dias a Vencer'),
-      glob: col('Valor Global'), anual: col('Valor Anual 12 meses'), mens: col('Valor Mensal'), modal: col('Modalidade da Compra'), amparo: col('Amparo Legal'),
+      glob: col('Valor Global Período Vigente', 'Valor Global'), anual: col('Valor Anual 12 meses'), mens: col('Valor Mensal'), modal: col('Modalidade da Compra'), amparo: col('Amparo Legal'),
       ncompra: col('Número Compra'), ucompra: col('Unidade da Compra'),
-      perIni: col('Início do Período Atual'), pagoPer: col('Valor Pago no Período'), saldoPer: col('Saldo do Período'), pagoTot: col('Valor Pago Total') };
+      perIni: col('Início do Período Atual'), pagoPer: col('Valor Pago no Período'), saldoPer: col('Saldo do Período'), pagoTot: col('Valor Pago Total', 'Valor Pago no Total') };
     ['num', 'cnpj', 'glob'].forEach(k => { if (C[k] < 0) throw new Error('Coluna não encontrada: ' + k); });
     const anos = [];   // colunas por ano: meses, previsão, empenho execução, empenho RP
     cab.forEach((t, i) => { let m;
