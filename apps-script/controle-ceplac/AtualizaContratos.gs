@@ -56,7 +56,7 @@ function abrirLogContratos() { const s = SpreadsheetApp.getActive().getSheetByNa
 const semAc = s => String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
 const dig = s => String(s == null ? '' : s).replace(/\D/g, '');
 const numBR = s => { s = String(s == null ? '' : s).trim(); if (!s) return null; const v = Number(s.indexOf(',') >= 0 ? s.replace(/\./g, '').replace(',', '.') : s); return isNaN(v) ? null : v; };
-function dataISO(s) { const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; }
+function dataISO(s) { const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? new Date(+m[1], +m[2] - 1, +m[3], 12) : null; }   // meio-dia: o dia não muda com fuso do script × fuso da planilha
 function comoData(v) {
   if (v instanceof Date) return v;
   const m = String(v || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); return m ? new Date(+m[3], +m[2] - 1, +m[1]) : null;
@@ -138,6 +138,11 @@ function atualizarContratos() {
       const k = cs.filter(c => dig(c['CNPJ/CPF']) === dig(cnpj)); const z = k.length ? k : cs;
       return z.sort((a, b) => (a['UG de origem'] === CTR_UG ? -1 : 0) - (b['UG de origem'] === CTR_UG ? -1 : 0) || String(b['Início vigência']).localeCompare(String(a['Início vigência'])))[0]; };
 
+    // nome das unidades de compra ("130128 - CEPLAC/SUERO/RO"): da própria coluna e do log (recupera o nome que a rodada de 08/12 trocou só pelo código)
+    const nomeUC = { [CTR_UG]: CTR_UG_TXT };
+    const lgUC = ss.getSheetByName(CTR_LOG);
+    if (lgUC && lgUC.getLastRow() > 1) lgUC.getRange(2, 1, lgUC.getLastRow() - 1, 5).getValues().forEach(r => {
+      if (String(r[2]) === 'Unidade da Compra' && / - /.test(String(r[3]))) nomeUC[dig(r[3]).slice(0, 6)] = String(r[3]).trim(); });
     const nLin = Math.max(0, sh.getLastRow() - 1);
     const vals = nLin ? sh.getRange(2, 1, nLin, ult).getValues() : [];
     const usados = {}, log = [], agora = Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'dd/MM/yyyy HH:mm');
@@ -161,7 +166,10 @@ function atualizarContratos() {
       if (pg) { const pp = Number(pg['Pago no período'] || 0), pt = Number(pg['Pago total'] || 0);
         set(C.perIni, perIni || ''); set(C.pagoPer, r2(pp)); set(C.saldoPer, indet ? '—' : r2(glob - pp)); set(C.pagoTot, r2(pt)); }
       set(C.modal, c['Modalidade'] || ''); if (c['Amparo legal'] !== undefined) set(C.amparo, c['Amparo legal']);
-      if (c['Nº compra'] !== undefined) set(C.ncompra, c['Nº compra']); if (c['Unidade da compra'] !== undefined) set(C.ucompra, c['Unidade da compra']);
+      if (c['Nº compra'] !== undefined) set(C.ncompra, c['Nº compra']); if (c['Unidade da compra'] !== undefined && C.ucompra >= 0) {   // mantém "130010 - CEPLAC/DIRET/DF" quando o código é o mesmo
+        const uc = String(c['Unidade da compra'] || ''), atual = String(linhaAtual ? linhaAtual[C.ucompra] : '');
+        const cod = dig(uc).slice(0, 6), comNome = nomeUC[cod] || uc;
+        if (!uc || dig(atual).slice(0, 6) !== cod || (!/ - /.test(atual) && comNome !== uc)) set(C.ucompra, comNome); }
       const nes = (nesDe[c['ID contrato (API)']] || []).slice().sort();
       anos.forEach(a => {
         if (a.tipo === 'meses') o[a.i] = mesesNoAno(ini, fim, a.ano);
