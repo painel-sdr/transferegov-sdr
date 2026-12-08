@@ -34,6 +34,7 @@
  */
 const CTR_URL = 'https://raw.githubusercontent.com/painel-sdr/transferegov-sdr/dados/contratos_api_ctr.csv';
 const EMP_URL = 'https://raw.githubusercontent.com/painel-sdr/transferegov-sdr/dados/contratos_api_emp.csv';
+const NE_URL = 'https://raw.githubusercontent.com/painel-sdr/transferegov-sdr/dados/ceplac/ceplac_ne.json';   // NEs da 130010: favorecido e restos a pagar por ano
 const PAGO_URL = 'https://raw.githubusercontent.com/painel-sdr/transferegov-sdr/dados/contratos_pago.csv';   // pago por contrato (Portal 2014–2025 + Tesouro do ano)
 const CTR_ABA = 'Base Contratos', CTR_LOG = 'Log atualização', CTR_UG = '130010', CTR_UG_TXT = '130010 - CEPLAC/DIRET/DF';
 const AMARELO = '#fff2a8';
@@ -124,12 +125,20 @@ function atualizarContratos() {
       else if ((m = t.match(/^EMPENHO (\d{4}) EXECUCAO/))) anos.push({ tipo: 'exe', ano: +m[1], i: i });
       else if ((m = t.match(/^EMPENHO (\d{4}) INSCRITOS EM RP/))) anos.push({ tipo: 'rp', ano: +m[1], i: i }); });
 
-    // NEs por contrato (só UG 130010); NE ligada a mais de um contrato fica com o mais recente
+    // NEs por contrato (só UG 130010). NE ligada a mais de um contrato: fica com o contrato do mesmo CNPJ do favorecido da NE
+    // (ex.: 2026NE000095, da EDP, ligada também ao 00001/2025 da Força Tática); empate: o mais recente
+    let NE = null; try { NE = JSON.parse(UrlFetchApp.fetch(NE_URL, { muteHttpExceptions: true }).getContentText()).nes; } catch (e) { NE = null; }
+    const neDe = n => NE ? NE[CTR_UG + '|' + n] : null;
+    // inscrita em restos a pagar no ano seguinte (processados ou não processados); sem o arquivo de NEs, lista todas do ano
+    const inscritaRP = (n, ano) => { if (!NE) return true; const x = neDe(n), y = x && x.y && x.y[String(ano)]; return !!(y && ((+y[3] || 0) + (+y[6] || 0)) > 0.004); };
     const nesDe = {}, donoNe = {};
-    const iniDe = {}; api.forEach(c => iniDe[c['ID contrato (API)']] = c['Início vigência'] || '');
+    const iniDe = {}, cnpjDe = {}; api.forEach(c => { iniDe[c['ID contrato (API)']] = c['Início vigência'] || ''; cnpjDe[c['ID contrato (API)']] = dig(c['CNPJ/CPF']); });
+    const mesmoCnpj = (id, ne) => { const x = neDe(ne); return !!(x && x.c && dig(x.c) === cnpjDe[id]); };
     emp.filter(e => String(e['UG da NE']) === CTR_UG).forEach(e => {
       const id = e['ID contrato (API)'], ne = String(e['Nota de empenho']).trim(); if (!ne) return;
-      if (!donoNe[ne] || iniDe[id] > iniDe[donoNe[ne]]) donoNe[ne] = id; });
+      const at = donoNe[ne]; if (!at) { donoNe[ne] = id; return; }
+      const a1 = mesmoCnpj(at, ne), a2 = mesmoCnpj(id, ne);
+      if ((a2 && !a1) || (a2 === a1 && iniDe[id] > iniDe[at])) donoNe[ne] = id; });
     Object.keys(donoNe).forEach(ne => (nesDe[donoNe[ne]] = nesDe[donoNe[ne]] || []).push(ne));
 
     // casar planilha × Contratos.gov.br: número + CNPJ (número sozinho se só houver um)
@@ -145,13 +154,17 @@ function atualizarContratos() {
       if (String(r[2]) === 'Unidade da Compra' && / - /.test(String(r[3]))) nomeUC[dig(r[3]).slice(0, 6)] = String(r[3]).trim(); });
     const nLin = Math.max(0, sh.getLastRow() - 1);
     const vals = nLin ? sh.getRange(2, 1, nLin, ult).getValues() : [];
-    const usados = {}, log = [], agora = Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'dd/MM/yyyy HH:mm');
+    const avisos = [], usados = {}, log = [], agora = Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'dd/MM/yyyy HH:mm');
 
     function calcula(c, linhaAtual) {   // devolve {índice: valor} das colunas automáticas
       const o = {}, ini = dataISO(c['Início vigência']); let fim = dataISO(c['Fim vigência']);
       const indet = !fim || fim.getFullYear() >= 2099 || fim.getFullYear() > hoje.getFullYear() + 20; if (indet) fim = null;
       const pg = pago ? (pago[c['ID contrato (API)']] || {}) : null, perIni = (pg && dataISO(pg['Início período atual'])) || ini;
-      const glob = numBR(c['Valor global']) || 0, dur = indet ? null : mesesDuracao(perIni, fim);   // valor global é do período vigente
+      let glob = numBR(c['Valor global']) || 0; const dur = indet ? null : mesesDuracao(perIni, fim);   // valor global é do período vigente
+      // queda de mais de 30% no mesmo contrato (mesmo CNPJ) não é supressão (limite legal 25%): é erro de cadastro no Contratos.gov.br
+      // (ex.: 00026/2025, apostilamento de repactuação registrado com valor global de R$ 5.129,48). Mantém o da planilha e avisa no log.
+      if (linhaAtual && C.glob >= 0) { const g0 = numBR(linhaAtual[C.glob]) || Number(linhaAtual[C.glob]) || 0;
+        if (g0 > 0 && glob < 0.7 * g0 && dig(linhaAtual[C.cnpj]) === dig(c['CNPJ/CPF'])) { avisos.push([c['Nº contrato'], 'VERIFICAR VALOR GLOBAL', g0, glob]); glob = g0; } }
       const mens = indet ? r2(glob / 12) : r2(glob / dur), anual = indet ? glob : (dur >= 12 ? r2(mens * 12) : glob);
       const set = (k, v) => { if (k >= 0) o[k] = v; };
       set(C.num, c['Nº contrato']); set(C.ug, CTR_UG_TXT);
@@ -159,7 +172,7 @@ function atualizarContratos() {
       if (C.form >= 0 && !String(linhaAtual ? linhaAtual[C.form] : '').trim()) set(C.form, formalizacao(c));
       set(C.cat, (indet || fim >= hoje) ? 'ATIVO' : 'ENCERRADO');
       const d = dig(c['CNPJ/CPF']); set(C.cnpj, d.length === 14 ? d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5') : c['CNPJ/CPF']);
-      set(C.forn, c['Fornecedor']); set(C.proc, c['Processo']); set(C.obj, String(c['Objeto'] || '').trim());
+      set(C.forn, String(c['Fornecedor'] || '').replace(/^\d{2}\.\d{3}\.\d{3}\s+/, '').trim());   // MEI: tira o começo do CNPJ que vem no nome set(C.proc, c['Processo']); set(C.obj, String(c['Objeto'] || '').trim());
       set(C.ini, ini || ''); set(C.fim, indet ? 'Indeterminado' : fim);
       set(C.dias, indet ? 'Indeterminado' : Math.round((fim - hoje) / 86400000));
       set(C.glob, glob); set(C.anual, anual); set(C.mens, mens);
@@ -175,7 +188,7 @@ function atualizarContratos() {
         if (a.tipo === 'meses') o[a.i] = mesesNoAno(ini, fim, a.ano);
         else if (a.tipo === 'prev') o[a.i] = r2(mens * mesesNoAno(ini, fim, a.ano));
         else if (a.tipo === 'exe') o[a.i] = nes.filter(n => n.slice(0, 4) === String(a.ano)).join('\n') || '-';
-        else if (a.tipo === 'rp' && anoAtual > a.ano) o[a.i] = nes.filter(n => n.slice(0, 4) === String(a.ano)).join('\n') || '-';
+        else if (a.tipo === 'rp' && anoAtual > a.ano) o[a.i] = nes.filter(n => n.slice(0, 4) === String(a.ano) && inscritaRP(n, a.ano + 1)).join('\n') || '-';
       });
       return o;
     }
@@ -219,6 +232,7 @@ function atualizarContratos() {
     // 3) log
     let lg = ss.getSheetByName(CTR_LOG);
     if (!lg) { lg = ss.insertSheet(CTR_LOG); lg.appendRow(['Quando', 'Contrato', 'Coluna', 'Antes', 'Depois']); lg.getRange(1, 1, 1, 5).setFontWeight('bold').setBackground('#1f4e78').setFontColor('#fff'); lg.setFrozenRows(1); }
+    avisos.forEach(v => log.push([agora, v[0], v[1], txtLog(v[2]), 'Contratos.gov.br: ' + txtLog(v[3]) + ' (mantido o da planilha)']));
     if (log.length) lg.getRange(lg.getLastRow() + 1, 1, log.length, 5).setValues(log);
     lg.appendRow([agora, '—', 'RESUMO', '', 'contratos na API: ' + api.length + ' · células alteradas: ' + mudou + ' · novos: ' + novos.length]);
     ss.toast('Contratos atualizados: ' + mudou + ' células alteradas, ' + novos.length + ' contrato(s) novo(s).', 'Contratos', 8);
