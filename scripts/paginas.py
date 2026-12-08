@@ -163,6 +163,7 @@ def propostas(pasta, data_carga):
     anomin = hoje.year - 3
     anos = collections.defaultdict(lambda: [0, 0])
     pacotes = collections.defaultdict(lambda: {'dic': {}, 'rows': []})
+    LIM_OBJ, objFull = 220, collections.defaultdict(dict)   # a lista leva só o começo do objeto
 
     def ix(dic, k, v):
         d = dic.setdefault(k, {})
@@ -183,17 +184,22 @@ def propostas(pasta, data_carga):
             anos[a][0] += 1
             anos[a][1] += 1 if cel else 0
             pk = pacotes['recentes' if int(a) >= anomin else a]
+            if len(r['objeto'] or '') > (LIM_OBJ if int(a) >= anomin else 120):   # objeto completo: arquivo à parte, lido ao abrir a ficha
+                objFull[a][str(int(r['id_proposta'] or 0))] = r['objeto']
             dic = pk['dic']
             pk['rows'].append([int(a), ix(dic, 's', r['situacao_proposta']), ix(dic, 'm', r['modalidade']), ix(dic, 'u', r['uf']), ix(dic, 'g', (r['programa'] or '')[:120]),
                                ix(dic, 'p', r['parlamentar']), ix(dic, 't', r['tipo_parlamentar']), ix(dic, 'j', r['natureza_juridica']), 1 if cel else 0,
                                round(f(r['valor_repasse_proposta'])), round(f(r['valor_global_proposta'])), r['nr_proposta'], r['nr_instrumento'],
                                ix(dic, 'r', r['proponente']), ix(dic, 'c', r['municipio']), int(r['id_proposta'] or 0), r['nr_emenda'],
-                               (r['objeto'] or '')[:220 if int(a) >= anomin else 120],
+                               (r['objeto'] or '')[:LIM_OBJ if int(a) >= anomin else 120],
                                r.get('ug_emitente', ''), r.get('inicio_vigencia_proposta', ''), r.get('fim_vigencia_proposta', ''), r.get('cnpj_proponente', ''),
                                ix(dic, 'a', ' | '.join(sorted({x.strip()[-4:] for x in (r.get('acao_orcamentaria') or '').split('|') if x.strip()}))),
                                *empInst.get(r['nr_instrumento'], (0, ''))])
     emp = lambda pk: {'d': {k: list(v) for k, v in pk['dic'].items()}, 'r': pk['rows']}
     os.makedirs(os.path.join(pasta, 'propostas_pag'), exist_ok=True)
+    for a_, m_ in objFull.items():
+        with open(os.path.join(pasta, 'propostas_pag', 'obj_' + a_ + '.json'), 'w', encoding='utf-8') as fh:
+            json.dump(m_, fh, ensure_ascii=False, separators=(',', ':'))
     antigos = sorted(a for a in pacotes if a != 'recentes')
     for a in antigos:
         with open(os.path.join(pasta, 'propostas_pag', a + '.json'), 'w', encoding='utf-8') as fh:

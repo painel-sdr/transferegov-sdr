@@ -55,6 +55,17 @@ const decodificar = pk => { const DIC = pk.d; return pk.r.map(r => {
   o.k = chaveProp(o.np); o.munN = o.mun; acomp(o);
   return o; }); };
 const D = decodificar(P);
+// objeto completo: a lista traz só o começo (220 caracteres; 120 nos anos antigos); o resto vem de obj_ANO.json ao abrir a ficha
+const OBJ = {};
+async function objCompleto(o){
+  if(o.obF || (o.ob||'').length < 120) return o;
+  try{
+    if(!OBJ[o.ano]) OBJ[o.ano] = (async () => { const url = BASE + 'obj_' + o.ano + '.json';
+      return JSON.parse(parent.__tgGet ? await parent.__tgGet(url) : await (await fetch(url, {cache:'no-store'})).text()); })();
+    const m = await OBJ[o.ano]; if(m[o.id]) o.ob = m[o.id]; o.obF = 1;
+  }catch(e){ delete OBJ[o.ano]; }
+  return o;
+}
 // anos anteriores: carregados em seguida, um arquivo por ano (2008 em diante)
 const CARREGADOS = new Set(), FALHOU = [];
 let _rT = null; const renderDepois = () => { clearTimeout(_rT); _rT = setTimeout(render, 250); };
@@ -190,8 +201,10 @@ document.addEventListener('click', e => {
   const fp = e.target.closest('[data-fichaprop]'); if(fp){ try{ parent.abrirFichaProp(fp.dataset.fichaprop); }catch(x){} return; }
   const pg = e.target.closest('[data-pg]'); if(pg){ PAG[pg.dataset.pg] = (PAG[pg.dataset.pg]||0) + +pg.dataset.d; render(); return; }
   const ab0 = e.target.closest('[data-ab]');
-  if(ab0 && !e.target.closest('a,button') && parent.__fichaPropTG){ const o = D.find(x => String(x.id)===ab0.dataset.ab.slice(1)); if(o){ try{ parent.__fichaPropTG({...o, sitCurta: curtoSit(o.sit)}, EQ && EQ.get(o.k)); return; }catch(x){} } }
-  const ab = e.target.closest('[data-ab]'); if(ab && !e.target.closest('a,button')){ const k = ab.dataset.ab; ABERTO.has(k) ? ABERTO.delete(k) : ABERTO.add(k); render(); return; }
+  if(ab0 && !e.target.closest('a,button') && parent.__fichaPropTG){ const o = D.find(x => String(x.id)===ab0.dataset.ab.slice(1)); if(o){
+    objCompleto(o).then(() => { try{ parent.__fichaPropTG({...o, sitCurta: curtoSit(o.sit)}, EQ && EQ.get(o.k)); }catch(x){ ABERTO.add(ab0.dataset.ab); render(); } }); return; } }
+  const ab = e.target.closest('[data-ab]'); if(ab && !e.target.closest('a,button')){ const k = ab.dataset.ab; ABERTO.has(k) ? ABERTO.delete(k) : ABERTO.add(k); render();
+    const o = D.find(x => String(x.id)===k.slice(1)); if(o && ABERTO.has(k) && !o.obF) objCompleto(o).then(render); return; }
   const f = e.target.closest('[data-k][data-v]'); if(f){ const k = f.dataset.k, v = f.dataset.v; alternar(k, v); for(const p in PAG) PAG[p]=0; render(); }
 });
 document.getElementById('limpar').onclick = () => { for(const k in SEL) delete SEL[k]; render(); };
