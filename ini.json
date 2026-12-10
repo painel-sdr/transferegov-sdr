@@ -1,0 +1,1 @@
+{"type":"about:blank","title":"Período inicial e final maior que 365 dias.","status":400,"detail":"Período inicial e final maior que 365 dias.","instance":"/modulo-contratos/1_consultarContratos","timestamp":"2026-12-10T11:31:52.047051141Z","maxPeriod":"365 dias"}

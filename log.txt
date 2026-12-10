@@ -1,0 +1,8 @@
+fimvig 200
+inivig 400
+total 88
+drwxr-xr-x 2 runner runner  4096 Dec 10 11:31 .
+drwxr-xr-x 3 runner runner  4096 Dec 10 11:31 ..
+-rw-r--r-- 1 runner runner 72348 Dec 10 11:31 fim.json
+-rw-r--r-- 1 runner runner   266 Dec 10 11:31 ini.json
+-rw-r--r-- 1 runner runner    22 Dec 10 11:31 log.txt
