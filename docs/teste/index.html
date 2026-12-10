@@ -3685,9 +3685,11 @@ async function abrirFicha(c, origem){
     // fora do Contratos.gov.br: notas que o robô ligou ao contrato na coluna "Contrato" do Tesouro
     try{
       el.innerHTML = '<div class="f-corpo"><p>Lendo no Tesouro do painel as notas de empenho ligadas a este contrato…</p></div>';
-      const nes = await parent.__tesNEsDoContrato(c);
-      if(nes.length){
-        const h = await parent.__tesNEsHist(nes);
+      // + as notas que a equipe pôs na Base Contratos (EMPENHO 2025/2026): a ficha abre mesmo com a API do Contratos.gov.br fora do ar
+      const nesT = await parent.__tesNEsDoContrato(c), vis = new Set(nesT.map(e => e.ug+'|'+e.ne));
+      const nes = nesT.concat((b && b.nesBase || []).filter(e => !vis.has(e.ug+'|'+e.ne)));
+      if(nes.length || b){
+        const h = nes.length ? await parent.__tesNEsHist(nes) : {exe: [], rap: []};
         DADOS.exe = Object.assign(DADOS.exe || {}, h.exe); DADOS.rap = Object.assign(DADOS.rap || {}, h.rap);
         FICHA_C = c; FICHA_ESC = escopo; FICHA_MES = 0; FICHA_API = null;
         el.innerHTML = fichaHTML(c, escopo, 0);
