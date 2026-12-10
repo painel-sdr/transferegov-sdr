@@ -98,6 +98,13 @@ jobs:
             fi
           done
 
+      - name: Relatório de Contratos CEPLAC 2026 (planilha no Sheets, atualizada às 8h pelo Apps Script)
+        continue-on-error: true
+        run: |
+          python scripts/ceplac_relatorio.py saida 2>&1 | tail -5
+          # não gerou nesta rodada (fonte fora): mantém o da rodada anterior
+          [ -s saida/ceplac/relatorio_contratos.json ] || curl -sfL "https://raw.githubusercontent.com/${{ github.repository }}/dados/ceplac/relatorio_contratos.json" -o saida/ceplac/relatorio_contratos.json || rm -f saida/ceplac/relatorio_contratos.json
+
       - name: Painel de Execução · cadastro automático dos vigentes (contratos, parcerias, TED)
         continue-on-error: true
         run: python scripts/execucao_cadastro.py saida
