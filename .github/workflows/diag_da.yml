@@ -1,0 +1,22 @@
+name: Diag dados abertos contratos
+on:
+  push:
+    branches: [diag-da]
+permissions:
+  contents: write
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          mkdir s && cd s
+          B=https://dadosabertos.compras.gov.br
+          curl -s -m 90 -o ctr.json -w 'ctr %{http_code}\n' "$B/modulo-contratos/1_consultarContratos?pagina=1&tamanhoPagina=500&codigoUnidadeGestora=130010&dataVigenciaInicialMin=2015-01-01&dataVigenciaInicialMax=2026-12-31" | tee -a log.txt
+          curl -s -m 90 -o ctr_item.json -w 'item %{http_code}\n' "$B/modulo-contratos/2_consultarContratosItem?pagina=1&tamanhoPagina=10&codigoUnidadeGestora=130010&dataVigenciaInicialMin=2025-01-01&dataVigenciaInicialMax=2026-12-31" | tee -a log.txt
+          curl -s -m 60 -o api_ug.json -w 'api antiga %{http_code}\n' "https://contratos.comprasnet.gov.br/api/contrato/ug/130010" | tee -a log.txt
+          curl -s -m 60 -o swagger.json -w 'swagger %{http_code}\n' "$B/v3/api-docs" | tee -a log.txt
+          ls -la >> log.txt
+          git init -q && git checkout -q -b diag-da-saida && git config user.name robo && git config user.email robo@users.noreply.github.com
+          git add -A && git commit -q -m diag && git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" diag-da-saida
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
