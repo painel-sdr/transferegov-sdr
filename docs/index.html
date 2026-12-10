@@ -2884,7 +2884,9 @@ const LEITORES = {
       prev:col('PREVISAO GASTOS'), modal:col('MODALIDADE DA COMPRA'),
       resp:(()=>{const i=H.findIndex(h=>h.startsWith('RESPONSAVEL')); return i!==-1?i:(H.length>25?25:-1);})(),
       unid:(()=>{const i=H.findIndex(h=>h==='UNIDADE'); return i!==-1?i:(H.length>26?26:-1);})(),
-      ugc:col('UNIDADE DA COMPRA'), ne25:col('EMPENHO 2025'), ne26:col('EMPENHO 2026')};
+      ugc:col('UNIDADE DA COMPRA'), ne25:col('EMPENHO 2025'), ne26:col('EMPENHO 2026'),
+      // colunas do script de contratos (07/12/2026): período atual, pago no período, saldo do período e pago desde a assinatura
+      iniPer:col('INICIO DO PERIODO'), pagoPer:col('VALOR PAGO NO PERIODO'), saldoPer:col('SALDO DO PERIODO'), pagoTot:col('VALOR PAGO NO TOTAL')};
     const g = (r,i) => i===-1 ? '' : (r[i]||'').trim();
     const out = [];
     for(const r of rows.slice(hi+1)){
@@ -2898,6 +2900,7 @@ const LEITORES = {
         fav:g(r,ix.fav), proc:g(r,ix.proc), objeto:g(r,ix.objeto), ini:g(r,ix.ini), fim:g(r,ix.fim), dias, faixa,
         global:toNum(g(r,ix.global)), anual:toNum(g(r,ix.anual)), mensal:toNum(g(r,ix.mensal)), prev:toNum(g(r,ix.prev)), modal:g(r,ix.modal),
         resp:g(r,ix.resp).replace(/\s+/g,' ').trim(), unid:g(r,ix.unid).replace(/\s+/g,' ').trim(),
+        iniPer:g(r,ix.iniPer), pagoPer:/\d/.test(g(r,ix.pagoPer)) ? toNum(g(r,ix.pagoPer)) : null, saldoPer:/\d/.test(g(r,ix.saldoPer)) ? toNum(g(r,ix.saldoPer)) : null, pagoTot:/\d/.test(g(r,ix.pagoTot)) ? toNum(g(r,ix.pagoTot)) : null,
         // notas de empenho da Base (2025 inscritas em RP e 2026), da UG da compra · somam-se às que a API do Contratos.gov.br liga ao contrato
         nesBase:(()=>{ const u = (g(r,ix.ugc).match(/\d{6}/)||g(r,ix.ug).match(/\d{6}/)||[])[0]; return u ? [...new Set((g(r,ix.ne25)+' '+g(r,ix.ne26)).toUpperCase().match(/\d{4}NE\d{6}/g)||[])].map(ne => ({ug:u, ne})) : []; })()});
     }
@@ -4148,9 +4151,18 @@ function ctrbRender(){
   const rCad = cf.filter(([, c]) => !c.a || /diferente|Inativo|vencida no Contratos/i.test(c.txt)).map(([d]) => d);
   const rSemPg = temT ? at.filter(d => (d.prev||0) > 0 && !(d._pago > 0.005)) : [];
   const v30 = at.filter(d => d.dias !== null && d.dias >= 0 && d.dias <= 30);
+  // período atual (colunas da Base Contratos): pago acima do valor do período · % pago bem à frente do % do período já passado (saldo pode acabar antes do fim)
+  const rAcima = at.filter(d => d.saldoPer !== null && d.saldoPer !== undefined && d.saldoPer < -0.005).sort((a,b) => a.saldoPer - b.saldoPer);
+  const pctPer = d => { const i = ctrbDt(d.iniPer), f = ctrbDt(d.fim), h = new Date(); if(!i || !f || f <= i || !(d.global > 0) || d.pagoPer === null || d.pagoPer === undefined) return null;
+    return {p: d.pagoPer / d.global, t: Math.min(1, Math.max(0, (h - i) / (f - i)))}; };
+  const rAcaba = at.filter(d => { const x = pctPer(d); return x && d.saldoPer >= 0 && x.p - x.t > 0.2; }).sort((a,b) => { const x = pctPer(a), y = pctPer(b); return (y.p - y.t) - (x.p - x.t); });
+  const exAc = rAcima[0] ? ' · ex.: '+rAcima[0].num+' ('+fmtBRL(rAcima[0].saldoPer).replace('-','−')+')' : '';
+  const exAb = rAcaba[0] ? (() => { const x = pctPer(rAcaba[0]); return ' · ex.: '+rAcaba[0].num+' ('+Math.round(x.p*100)+'% pago × '+Math.round(x.t*100)+'% do período)'; })() : '';
   const RK = [['fin','Financeiro', rFat.length+' com fatura vencida pendente no Contratos.gov.br', '#b3261e', rFat],
     ['prz','Prazo', venc120.length+' vencem em 120 dias'+(vencidos.length ? ' · '+vencidos.length+' já vencido(s)' : ''), '#c7861a', venc120.concat(vencidos)],
     ['exe','Execução', temT ? rSemPg.length+' com previsão e sem pagamento em 2026' : (T && T.erro ? 'Tesouro indisponível' : 'lendo o Tesouro…'), '#c7861a', rSemPg],
+    ['pac','Pago acima do valor do período', rAcima.length+' com saldo do período negativo'+exAc, '#b3261e', rAcima],
+    ['sal','Saldo pode acabar antes do fim', rAcaba.length+' com % pago bem à frente do % do período'+exAb, '#c7861a', rAcaba],
     ['cad','Cadastro', okApi ? rCad.length+' com divergência no Contratos.gov.br' : 'lendo o Contratos.gov.br…', '#2c6fa8', rCad],
     ['fis','Fiscalização', okApi ? rFis.length+' sem fiscal ou gestor ativo' : 'lendo o Contratos.gov.br…', '#2c6fa8', rFis]];
   const riscos = `<section class="card cb-c"><h3>Riscos da carteira</h3><p class="dica" style="margin:0 0 4px">contratos ativos · clique num risco para ver os contratos</p>
@@ -14123,8 +14135,8 @@ function rcCalc(){
     if(P && t){ let s = 0; P.anos.forEach(y => y.docs.forEach(d => { const dt = riData(d[0]); if(dt && ini && dt >= ini) s += d[4] || 0; })); S.pagoP = s + (t.pagoE || 0) + (t.pagoR || 0); S.saldoPago = Math.max(0, S.valorP - S.pagoP);
       const dif = S.saldoPago - S.saldoTempo; if(S.valorP > 0 && Math.abs(dif) > S.valorP * 0.15) S.ritmo = dif > 0 ? 'abaixo' : 'acima'; }
   }
-  if(S.ritmo === 'abaixo') al.push(['a', 'Pagamento abaixo do ritmo do contrato', 'Pelo tempo faltariam '+riR(S.saldoTempo)+'; pelo que foi pago faltam '+riR(S.saldoPago)+'. Verificar faturas não pagas, glosas ou execução menor que a contratada.']);
-  if(S.ritmo === 'acima') al.push(['a', 'Pagamento acima do ritmo do contrato', 'Pelo tempo faltariam '+riR(S.saldoTempo)+'; pelo que foi pago faltam só '+riR(S.saldoPago)+'. Verificar se o valor do contrato cobre até o fim da vigência.']);
+  if(S.ritmo === 'abaixo') al.push(['a', 'Pagamento abaixo do esperado pelo tempo', 'Pelo tempo faltariam '+riR(S.saldoTempo)+'; pelo que foi pago faltam '+riR(S.saldoPago)+'. Verificar faturas não pagas, glosas ou execução menor que a contratada.']);
+  if(S.ritmo === 'acima') al.push(['a', 'Pagamento acima do esperado pelo tempo', 'Pelo tempo faltariam '+riR(S.saldoTempo)+'; pelo que foi pago faltam só '+riR(S.saldoPago)+'. Verificar se o valor do contrato cobre até o fim da vigência.']);
   return {o, l, t, hoje, indet, dias, prev, emp, pagoE, pagoR, rapAb, cob, falta, his, al, prox, S, ug: UG_CTR_NOME[o.ug] || o.ug};
 }
 function rcCab(C, sub){
@@ -14277,7 +14289,7 @@ function rcGestor(C, M){
   else tit = modo === '12m' ? 'Pagamentos dos últimos 12 meses dentro do valor anual estimado' : 'Pagamento em dia com o tempo do contrato';
   txt = modo === '12m' ? `Vigência indeterminada: nos últimos 12 meses pagou ${C2(pago)} de ${C2(tot)} por ano (${pc(pPago)}).`
     : `Pagou ${C2(pago)} de ${C2(tot)} (${pc(pPago)}).` + (devido !== null ? ` Pelo tempo deveria estar em ${pc(pTempo)}.` : ' Compra: só é pago o que é entregue.')
-      + (sobra !== null && Math.abs(sobra) > tot * 0.03 && dias > 0 ? (sobra > 0 ? ` No ritmo atual o contrato termina com cerca de <b>${C2(sobra)} sem pagar</b>.` : ` No ritmo atual o pagamento passaria o valor do contrato em <b>${C2(-sobra)}</b>.`) : '');
+      + (sobra !== null && Math.abs(sobra) > tot * 0.03 && dias > 0 ? (sobra > 0 ? ` Mantida a média atual, o contrato termina com cerca de <b>${C2(sobra)} sem pagar</b>.` : ` Mantida a média atual, o pagamento passaria o valor do contrato em <b>${C2(-sobra)}</b>.`) : '');
   // 5 números
   const k5 = [
     ['Valor do contrato', C2(tot), modo === '12m' ? 'valor anual de referência' : modo === 'serv' ? Math.round((fim - ini) / MS)+' meses · '+C2(mensal)+'/mês' : 'teto da compra', ''],
@@ -14330,10 +14342,60 @@ function rcGestor(C, M){
   if(semMeses.length >= 2 && modo !== 'compra') ac.push(['o', 'Faturas não pagas', semMeses.length >= 12 ? 'Nenhum pagamento nos últimos 12 meses. Conferir com o fiscal se o serviço está sendo executado e se há faturas paradas.' : semMeses.length+' mes(es) sem pagamento nos últimos 12 ('+(semMeses.length > 6 ? semMeses.slice(0, 3).join(', ')+' … '+semMeses[semMeses.length-1] : semMeses.join(', '))+'). Conferir com o fiscal se há fatura parada.']);
   const empAl = C.al.find(a => /Empenho não cobre/.test(a[1])); if(empAl) ac.push(['o', 'Reforço de empenho', empAl[2]]);
   if(sobra !== null && sobra > tot * 0.03 && dias > 0) ac.push(['b', 'Saldo no fim', 'Projeção: sobram ~'+C2(sobra)+'. Se o serviço foi menor, avaliar anulação de empenho e remanejamento.']);
-  else if(sobra !== null && sobra < -tot * 0.03 && dias > 0) ac.push(['r', 'Valor não cobre até o fim', 'No ritmo atual faltam ~'+C2(-sobra)+' de valor contratado. Avaliar aditivo de valor.']);
+  else if(sobra !== null && sobra < -tot * 0.03 && dias > 0) ac.push(['r', 'Valor não cobre até o fim', 'Mantida a média atual, faltam ~'+C2(-sobra)+' de valor contratado. Avaliar aditivo de valor.']);
   if(!ac.length) ac.push(['b', 'Acompanhar', 'Nenhuma providência automática: acompanhar faturas e pagamentos do mês.']);
   const rit = [['Valor mensal do contrato', C2(mensal), '—'], ['Média últimos 12 meses', C2(m12.m), pc(m12.m / mensal)], ['Média últimos 6 meses', C2(m6.m), pc(m6.m / mensal)]];
   const corR = x => x === '—' ? '' : /×/.test(x) ? '#b3261e' : parseInt(x) > 115 || parseInt(x) < 85 ? (parseInt(x) > 150 || parseInt(x) < 60 ? '#b3261e' : '#b8650a') : '#2e8a4f';
+  // ---- bloco "período / acumulado / ano" (esboço v7 aprovado em 09/12/2026): em ordem de data, cada card com o período no título ----
+  const blocoPeriodo = (() => {
+    const dB = d => d ? d.toLocaleDateString('pt-BR') : '—', dC = d => d ? d.toLocaleDateString('pt-BR', {day:'2-digit', month:'2-digit'}) : '—';
+    const soma = (a, b) => { let x = 0; pm.forEach((v, k) => { if(k >= a && k <= b) x += v; }); return x; };
+    const kDe = d => d.getFullYear()*100 + d.getMonth() + 1, kHoje = kDe(hoje);
+    const mesesEm = (a, b) => a && b && b > a ? (b - a) / MS : 0;
+    // desde a assinatura
+    const ass = o.ini, pagoAc = ass ? soma(kDe(ass), kHoje) : soma(0, kHoje);
+    // período: indeterminado = o ano; serviço/compra = período atual (última prorrogação ou assinatura) até o fim
+    let pIni, pFim, pVal, pNome, pSub;
+    if(indet){ pIni = new Date(ano, 0, 1); pFim = new Date(ano, 11, 31); pVal = S.mensal > 0 ? S.mensal * 12 : (o.vg || 0); pNome = String(ano); pSub = 'vigência indeterminada: o período é o ano'; }
+    else { pIni = S.iniP || o.ini; pFim = o.fim; pVal = S.compra ? (o.vg || 0) : (S.valorP > 0 ? S.valorP : (o.vg || 0)); pNome = 'Período atual';
+      pSub = S.compra ? 'compra: valor global é o teto' : (pIni && o.ini && +pIni !== +o.ini ? 'desde a última prorrogação' : 'desde a assinatura'); }
+    const pPago = pIni ? soma(kDe(pIni), kHoje) : 0, pSaldo = pVal - pPago, nM = Math.max(1, Math.round(mesesEm(pIni, pFim)));
+    const mesN = pIni ? Math.min(nM, Math.max(1, Math.ceil(mesesEm(pIni, hoje)))) : 0;
+    const amanha = new Date(hoje); amanha.setDate(amanha.getDate() + 1);
+    // previsão do ano seguinte: valor mensal × meses do ano seguinte dentro da vigência
+    const a1 = new Date(ano + 1, 0, 1), b1 = new Date(ano + 1, 11, 31, 23, 59), fimV = indet || !o.fim ? b1 : o.fim;
+    const iniV = o.ini && o.ini > a1 ? o.ini : a1, m27 = fimV > a1 && iniV <= b1 ? Math.max(0, (fimV < b1 ? fimV.getMonth() + 1 : 12) - iniV.getMonth()) : 0, prev27 = S.compra ? 0 : (S.mensal || 0) * m27;
+    // ano corrente: previsto × pago
+    const prevAno = C.prev > 0 ? C.prev : (indet ? pVal : 0), pagoAno = soma(ano*100 + 1, kHoje);
+    const rS = v => v < -0.005 ? '−'+riR(-v) : riR(v);
+    const card = (t, per, v, sub, cor) => `<div class="pa-c"><small>${t} · <b>${per}</b></small><strong${cor ? ' style="color:'+cor+'"' : ''} data-tip-s="${esc(t)} · ${esc(per)}|${typeof v === 'number' ? v : ''}">${typeof v === 'number' ? rS(v) : v}</strong><em>${sub}</em></div>`;
+    const grp = (t, sub, h, cls) => `<div class="pa-g ${cls || ''}"><div class="pa-h">${t} <span>${sub}</span></div>${h}</div>`;
+    const bar = (() => { if(!(prevAno > 0)) return `<div class="pa-ano"><small>Ano ${ano} · 01/01 a 31/12/${ano}</small><div class="ri-nota">Sem previsto para ${ano} (contrato fora da vigência no ano ou compra).</div></div>`;
+      const p = pagoAno / prevAno, dif = pagoAno - prevAno;
+      let h;
+      if(pagoAno <= 0.005) h = `<div class="pa-f" style="width:100%">−${riR(prevAno)}</div>`;
+      else if(p >= 1) h = `<div class="pa-p" style="width:100%;justify-content:space-between"><span>pago ${riR(pagoAno)}</span><span>${dif > 0.005 ? '+'+riR(dif)+' acima do previsto' : 'previsto atingido'}</span></div>`;
+      else h = `<div class="pa-p" style="width:${(p*100).toFixed(1)}%">${p > .22 ? 'pago '+riR(pagoAno) : ''}</div><div class="pa-f" style="width:${(100 - p*100).toFixed(1)}%">${p <= .22 ? '<span style="margin-right:auto;color:#155a30">pago '+riR(pagoAno)+'</span>' : ''}−${riR(prevAno - pagoAno)}</div>`;
+      return `<div class="pa-ano" data-tip-s="Ano ${ano} · pago ${riR(pagoAno)} de ${riR(prevAno)} previsto|${pagoAno}"><small><span>Ano ${ano} · 01/01 a 31/12/${ano} · previsto ${riR(prevAno)}${C.prev > 0 ? '' : ' (valor anual)'}</span><span>${Math.round(p*100)}% pago</span></small><div class="pa-b">${h}</div></div>`; })();
+    const meio = indet
+      ? card('Valor de '+ano, '01/01 a 31/12/'+ano, pVal, S.mensal > 0 ? riR(S.mensal)+' por mês' : 'valor anual')
+        + card('Pago em '+ano, '01/01 a '+dB(hoje), pPago, pVal > 0 ? Math.round(pPago / pVal * 100)+'% do valor de '+ano : '')
+        + card('Saldo de '+ano, dC(amanha)+' a 31/12/'+ano, pSaldo, pSaldo < -0.005 ? 'já pagou acima do valor do ano' : 'ainda cabe pagar no ano', pSaldo < -0.005 ? '#b3261e' : '#155a30')
+      : card('Valor do período', dB(pIni)+' a '+dB(pFim), pVal, S.compra ? 'teto da compra' : nM+' meses'+(S.mensal > 0 ? ' · '+riR(S.mensal)+' por mês' : ''))
+        + card('Pago no período', dB(pIni)+' a '+dB(hoje), pPago, pVal > 0 ? Math.round(pPago / pVal * 100)+'% do valor · mês '+mesN+' de '+nM : '')
+        + card('Saldo do período', dB(amanha)+' a '+dB(pFim), pSaldo, pSaldo < -0.005 ? 'pago acima do valor do período' : 'valor − pago', pSaldo < -0.005 ? '#b3261e' : '#155a30');
+    return `<style>.pa-w{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,3fr) minmax(0,1fr);gap:10px;margin:-4px 0 8px}.pa-h{font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#155a30;margin-bottom:4px}.pa-h span{font-weight:600;text-transform:none;letter-spacing:0;color:#6b7a72}
+.pa-g .pa-r{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.pa-c{border:1px solid #e3ece5;border-radius:9px;padding:7px 10px;min-height:62px;box-sizing:border-box}.pa-c small{display:block;font-size:10px;color:#5f6f66;text-transform:uppercase;letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pa-c small b{color:#2b3a31}
+.pa-c strong{display:block;font-size:16.5px;color:#1b2b25;margin:2px 0 1px;cursor:help}.pa-c em{font-style:normal;font-size:11px;color:#6b7a72;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pa-ano{border:1px solid #e3ece5;border-radius:9px;padding:7px 10px;margin:0 0 16px;cursor:help}.pa-ano small{display:flex;justify-content:space-between;font-size:10px;color:#5f6f66;text-transform:uppercase;letter-spacing:.03em}
+.pa-b{display:flex;height:24px;border-radius:6px;overflow:hidden;margin-top:5px;font-size:12px;font-weight:700}.pa-p{background:linear-gradient(90deg,#1f7a3d,#4cb070);color:#fff;display:flex;align-items:center;padding:0 10px;white-space:nowrap}.pa-f{background:linear-gradient(90deg,#f6b8b0,#fde2df);color:#a93226;display:flex;align-items:center;justify-content:flex-end;padding:0 10px;white-space:nowrap;gap:8px}
+@media (max-width:900px){.pa-w,.pa-g .pa-r{grid-template-columns:1fr}}</style>
+    <div class="pa-w">
+      ${grp('Desde a assinatura', dB(ass)+' a '+dB(hoje), card('Pago acumulado', dB(ass)+' a '+dB(hoje), pagoAc, 'tudo o que foi pago desde a assinatura'))}
+      ${grp(pNome, dB(pIni)+' a '+dB(pFim)+' · '+pSub, '<div class="pa-r">'+meio+'</div>')}
+      ${grp(String(ano + 1), '01/01 a 31/12/'+(ano + 1), card('Previsão '+(ano + 1), '01/01 a 31/12/'+(ano + 1), prev27, m27 ? m27+' meses · valor mensal × meses' : 'sem vigência em '+(ano + 1)))}
+    </div>${bar}`;
+  })();
   return `<style>.rg-st{display:flex;gap:14px;align-items:center;border-radius:12px;padding:12px 16px;margin:4px 0 14px;border-left:6px solid}.rg-st.a{background:#fff6e6;border-color:#d08c1a}.rg-st.r{background:#fdecea;border-color:#b3261e}.rg-st.v{background:#eaf6ee;border-color:#2e8a4f}
 .rg-sem{width:42px;height:42px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:20px;flex:none}.rg-st.a .rg-sem{background:#e0a21a}.rg-st.r .rg-sem{background:#b3261e}.rg-st.v .rg-sem{background:#2e8a4f}
 .rg-st b.t{font-size:16px;display:block}.rg-st p{margin:2px 0 0;font-size:13.5px}
@@ -14346,16 +14408,17 @@ function rcGestor(C, M){
 @media (max-width:900px){.rg-k{grid-template-columns:repeat(2,minmax(0,1fr))}.rg-g,.rg-vr{grid-template-columns:1fr}}</style>
   <div class="rg-st ${cor}"><div class="rg-sem">${cor === 'v' ? '✓' : '!'}</div><div><b class="t">${esc(tit)}</b><p>${txt}</p></div></div>
   <div class="rg-k">${k5.map(([t, v, sub, cl, ex]) => `<div class="${cl}"><small>${t}</small><b>${v}</b><em>${sub}</em>${ex || ''}</div>`).join('')}</div>
+  ${blocoPeriodo}
   <div class="rg-g"><div>${riSec('Execução do contrato · pago × tempo')}<div class="rg-vr"><div>${gauge}</div><div>${regua}</div></div>
     <p class="ri-nota">${modo === '12m' ? 'Vigência indeterminada: compara o pago nos últimos 12 meses com o valor anual do contrato.' : 'O ponteiro mostra quanto do contrato foi pago; a marca azul, onde deveria estar pelo tempo. A parte amarela é o atraso de hoje.'} Pagamentos: Portal da Transparência até ${ano-1} + Tesouro de ${ano}${P.semUG && P.semUG.length ? ' (sem histórico do Portal para a UG '+P.semUG.join(', ')+': só '+ano+')' : ''}${modo === 'serv' && S.iniP && o.ini && +S.iniP !== +o.ini ? ' · período atual (prorrogado)' : ''}.</p>${rcConf(S)}</div>
     <div>${riSec('O que fazer')}${ac.slice(0, 3).map((a, i) => `<div class="rg-ac ${a[0]}"><b>${i+1}. ${esc(a[1])}</b>${esc(a[2])}</div>`).join('')}
-      ${riSec('Ritmo de pagamento')}<table class="rg-t"><tr><th>Período</th><th>Pago/mês</th><th>× contrato</th></tr>${rit.map(r => `<tr><td>${r[3] ? '<b>'+r[0]+'</b>' : r[0]}</td><td>${r[3] ? '<b>'+r[1]+'/mês</b>' : r[1]}</td><td style="color:${corR(r[2])}">${r[3] ? '<b>'+r[2]+'</b>' : r[2]}</td></tr>`).join('')}</table>
+      ${riSec('Média de pagamento')}<table class="rg-t"><tr><th>Período</th><th>Pago/mês</th><th>× contrato</th></tr>${rit.map(r => `<tr><td>${r[3] ? '<b>'+r[0]+'</b>' : r[0]}</td><td>${r[3] ? '<b>'+r[1]+'/mês</b>' : r[1]}</td><td style="color:${corR(r[2])}">${r[3] ? '<b>'+r[2]+'</b>' : r[2]}</td></tr>`).join('')}</table>
       ${nec !== null ? (() => { const cabe = mensal * mRest, mesesC = mensal > 0 ? falta / mensal : 0, ok = mesesC <= mRest * 1.15, fimTxt = fim.toLocaleDateString('pt-BR');
         const ln = (t, v, cor) => `<tr><td>${t}</td><td style="text-align:right${cor ? ';color:'+cor : ''}"><b>${v}</b></td></tr>`;
         return `<div style="border:1px solid ${ok ? '#cfe3d5' : '#f2c9c4'};background:${ok ? '#f4faf6' : '#fff7f6'};border-radius:10px;padding:8px 12px;margin-top:10px">
           <b style="font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#155a30">Até o fim da vigência (${fimTxt})</b>
           <table class="rg-t" style="margin-top:4px">${ln('Falta pagar', C2(Math.max(0, falta)))}${ln('Tempo que resta', tRest)}${mensal > 0 ? ln('Cabe pagar nesse tempo, no valor mensal ('+C2(mensal)+'/mês)', C2(cabe)) + ln('O saldo equivale a', mesesC.toLocaleString('pt-BR', {maximumFractionDigits:0})+' mês(es) de contrato', ok ? '' : '#b3261e') : ''}</table>
-          <p class="ri-nota" style="text-align:left;margin:6px 0 0">${ok ? 'O saldo cabe no prazo que resta, no ritmo normal do contrato.' : `<b style="color:#b3261e">O saldo não cabe no prazo:</b> faltam ${C2(Math.max(0, falta))}, mas em ${tRest} o contrato paga cerca de ${C2(cabe)}. Avaliar aditivo de prazo ou anulação do empenho.`}</p></div>`; })() : ''}</div></div>`;
+          <p class="ri-nota" style="text-align:left;margin:6px 0 0">${ok ? 'O saldo cabe no prazo que resta, no valor mensal do contrato.' : `<b style="color:#b3261e">O saldo não cabe no prazo:</b> faltam ${C2(Math.max(0, falta))}, mas em ${tRest} o contrato paga cerca de ${C2(cabe)}. Avaliar aditivo de prazo ou anulação do empenho.`}</p></div>`; })() : ''}</div></div>`;
 }
 function rcPagFin(C){
   const o = C.o, M = rcMensal(), H = RC.hist;
