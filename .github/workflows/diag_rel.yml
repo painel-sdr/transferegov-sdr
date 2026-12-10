@@ -1,0 +1,31 @@
+name: Diag relatorio 130010
+on:
+  push:
+    branches: [diag-rel]
+permissions:
+  contents: write
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - run: |
+          mkdir s
+          U=$(grep -m1 '^https' config/exe_fotos.txt)
+          curl -s -L -m 300 -o s/exe_all.csv -w 'exe %{http_code} %{size_download}\n' "$U" | tee -a s/log.txt
+          python3 - <<'PY'
+          import csv
+          L=list(csv.reader(open('s/exe_all.csv',encoding='utf-8')))
+          out=[l for i,l in enumerate(L) if i<8 or (len(l)>4 and l[4]=='130010')]
+          csv.writer(open('s/exe_130010.csv','w',encoding='utf-8',newline='')).writerows(out)
+          print('linhas',len(L),'130010',len(out))
+          PY
+          rm s/exe_all.csv
+          for f in config/*.txt; do grep -h '^https' $f | while read u; do echo "$f $u" >> s/urls.txt; done; done
+          ls -la s >> s/log.txt
+          cd s && gzip -k exe_130010.csv && rm exe_130010.csv
+          git init -q && git checkout -q -b diag-rel-saida && git config user.name robo && git config user.email robo@users.noreply.github.com
+          git add -A && git commit -q -m diag && git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" diag-rel-saida
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
