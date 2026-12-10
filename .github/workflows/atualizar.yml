@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: write
+  issues: write      # aviso por e-mail (issue) quando uma fonte falha
 
 concurrency:
   group: atualizar-dados
@@ -202,5 +203,44 @@ jobs:
             exit 1
           fi
           echo "::notice title=Publicado::https://github.com/${{ github.repository }}/tree/dados"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Aviso · alguma fonte falhou nesta rodada? (abre/atualiza uma issue = e-mail para o dono do repositório)
+        if: always()
+        run: |
+          python - <<'PY' > /tmp/avisos.txt
+          import os, glob, json
+          S = 'saida'; av = []
+          def linhas(f):
+              try: return sum(1 for _ in open(f, encoding='utf-8', errors='ignore'))
+              except Exception: return 0
+          lg = os.path.join(S, 'log_contratos.txt')
+          if os.path.exists(lg) and 'falhou' in open(lg, encoding='utf-8', errors='ignore').readline().lower():
+              av.append('Contratos.gov.br: a API não respondeu; o painel mostra a última leitura boa.')
+          if linhas(os.path.join(S, 'contratos_api_ctr.csv')) < 10:
+              av.append('Contratos.gov.br: arquivo de contratos vazio (sem leitura anterior para manter).')
+          if not os.path.exists(os.path.join(S, 'atualizacao.json')):
+              av.append('Transferegov: o robô não gerou atualizacao.json (download falhou).')
+          if not os.path.exists(os.path.join(S, 'ted', 'ted_atualizacao.json')):
+              av.append('TED: a API de TED não foi lida nesta rodada.')
+          if linhas(os.path.join(S, 'contratos_pago.csv')) < 3:
+              av.append('Pago por contrato (CEPLAC): arquivo vazio.')
+          print('\n'.join(av))
+          PY
+          ST="${{ job.status }}"
+          if [ "$ST" != "success" ]; then echo "A rodada terminou com erro ($ST) — os dados podem não ter sido publicados." >> /tmp/avisos.txt; fi
+          QUANDO=$(date -u -d '-3 hours' '+%d/%m/%Y %H:%M')
+          RUN="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          ABERTA=$(gh issue list --repo "${{ github.repository }}" --label alerta-robo --state open --json number --jq '.[0].number' 2>/dev/null || true)
+          if [ -s /tmp/avisos.txt ]; then
+            { echo "**Rodada de $QUANDO** · [ver a rodada]($RUN)"; echo; sed 's/^/- /' /tmp/avisos.txt; echo; echo "O painel continua com os dados da última leitura boa de cada fonte."; } > /tmp/corpo.md
+            gh label create alerta-robo --repo "${{ github.repository }}" --color D93F0B --description "Falha de fonte no robô" 2>/dev/null || true
+            if [ -n "$ABERTA" ]; then gh issue comment "$ABERTA" --repo "${{ github.repository }}" --body-file /tmp/corpo.md
+            else gh issue create --repo "${{ github.repository }}" --label alerta-robo --assignee "${{ github.repository_owner }}" --title "⚠ Painel SDR: fonte com falha ($QUANDO)" --body-file /tmp/corpo.md \
+              || gh issue create --repo "${{ github.repository }}" --label alerta-robo --title "⚠ Painel SDR: fonte com falha ($QUANDO)" --body-file /tmp/corpo.md; fi
+          elif [ -n "$ABERTA" ]; then
+            gh issue close "$ABERTA" --repo "${{ github.repository }}" --comment "✅ Rodada de $QUANDO: todas as fontes voltaram ao normal. [ver a rodada]($RUN)"
+          fi
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
