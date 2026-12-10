@@ -69,6 +69,11 @@ jobs:
         run: |
           mkdir -p /tmp/ctr_ant
           for k in ctr emp fat his res arq itn ith cro pag oco gar; do curl -sfL "https://raw.githubusercontent.com/${{ github.repository }}/dados/contratos_api_$k.csv" -o /tmp/ctr_ant/contratos_api_$k.csv || true; done
+          # a rodada anterior também falhou (arquivo vazio)? usa a cópia de segurança da última leitura boa (ramo dados-ctr-backup)
+          if [ "$(wc -l < /tmp/ctr_ant/contratos_api_ctr.csv 2>/dev/null || echo 0)" -lt 10 ]; then
+            echo "leitura anterior vazia: usando a cópia de segurança"
+            for k in ctr emp fat his res arq itn ith cro pag oco gar; do curl -sfL "https://raw.githubusercontent.com/${{ github.repository }}/dados-ctr-backup/contratos_api_$k.csv" -o /tmp/ctr_ant/contratos_api_$k.csv || true; done
+          fi
           mkdir -p saida
           # deixa a leitura anterior já no lugar: se este passo for interrompido, o painel não fica sem contratos
           for f in /tmp/ctr_ant/contratos_api_*.csv; do if [ -s "$f" ]; then cp "$f" saida/; fi; done
@@ -84,7 +89,11 @@ jobs:
           python scripts/contratos_pago.py saida 2>&1 | tail -20
           # sem contratos nesta rodada (API do Contratos.gov.br fora do ar): mantém o pago da rodada anterior
           for f in contratos_pago.csv contratos_pago_sem_dono.csv; do
-            if [ ! -s "saida/$f" ] || [ "$(wc -l < saida/$f)" -lt 3 ]; then curl -sfL "https://raw.githubusercontent.com/${{ github.repository }}/dados/$f" -o "/tmp/$f" && [ "$(wc -l < /tmp/$f)" -ge 3 ] && cp "/tmp/$f" "saida/$f" && echo "$f: mantido o da rodada anterior" || true; fi
+            if [ ! -s "saida/$f" ] || [ "$(wc -l < saida/$f)" -lt 3 ]; then
+              for ramo in dados dados-ctr-backup; do
+                curl -sfL "https://raw.githubusercontent.com/${{ github.repository }}/$ramo/$f" -o "/tmp/$f" && [ "$(wc -l < /tmp/$f)" -ge 3 ] && cp "/tmp/$f" "saida/$f" && echo "$f: mantido o de $ramo" && break || true
+              done
+            fi
           done
 
       - name: Painel de Execução · cadastro automático dos vigentes (contratos, parcerias, TED)
@@ -186,6 +195,20 @@ jobs:
 
       - name: LGPD · mascarar o CPF de pessoas físicas em tudo o que vai ser publicado
         run: python scripts/lgpd.py saida
+
+      - name: Cópia de segurança dos contratos (só quando a leitura desta rodada foi boa)
+        continue-on-error: true
+        run: |
+          n=$(wc -l < saida/contratos_api_ctr.csv 2>/dev/null || echo 0)
+          if [ "$n" -ge 10 ] && ! head -1 saida/log_contratos.txt 2>/dev/null | grep -qi falhou; then
+            rm -rf /tmp/bk && mkdir /tmp/bk && cp saida/contratos_api_*.csv /tmp/bk/ && cp saida/contratos_pago*.csv /tmp/bk/ 2>/dev/null || true
+            cd /tmp/bk && git init -q && git checkout -q -b dados-ctr-backup
+            git config user.name robo-transferegov && git config user.email robo-transferegov@users.noreply.github.com
+            git add -A && git commit -q -m "Cópia de segurança dos contratos · $(date -u -d '-3 hours' '+%d/%m/%Y %H:%M') · $n linhas"
+            git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" dados-ctr-backup && echo "cópia de segurança atualizada ($n linhas)"
+          else echo "leitura desta rodada não é boa ($n linhas): cópia de segurança mantida"; fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Publicar na branch "dados"
         run: |
