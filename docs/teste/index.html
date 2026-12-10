@@ -15674,7 +15674,10 @@ function carregarRobos(){
   return _robosP = (async () => {
     const [a, te, ctr, lg] = await Promise.all([pega('atualizacao.json', 1), pega('ted/ted_atualizacao.json', 1), pega('contratos_api_ctr.csv'), pega('log_contratos.txt')]);
     let lido = null;   // última coluna do arquivo de contratos = data em que o robô leu a API
-    if(ctr) ctr.split(/\r?\n/).forEach(l => { const m = l.match(/,(\d{2}\/\d{2}\/\d{4})(?:,[^,\x22]*){0,4}\s*$/); const d = m && dataRobo(m[1]); if(d && (!lido || d > lido)) lido = d; });
+    // data da leitura: coluna "Consultado em" (achada pelo título · o arquivo ganhou colunas depois dela em 07/12/2026)
+    const cel = l => { const o = []; let f = '', q = false; for(let i = 0; i < l.length; i++){ const c = l[i]; if(q){ if(c === '"'){ if(l[i+1] === '"'){ f += '"'; i++; } else q = false; } else f += c; } else if(c === '"') q = true; else if(c === ','){ o.push(f); f = ''; } else f += c; } o.push(f); return o; };
+    if(ctr){ const L = ctr.split(/\r?\n/), ic = cel(L[0]||'').findIndex(h => /consultado em/i.test(h));
+      if(ic >= 0) L.slice(1).forEach(l => { const d = l && dataRobo(cel(l)[ic]); if(d && (!lido || d > lido)) lido = d; }); }
     const falhou = !!(lg && /falhou/i.test(lg.split('\n')[0]||''));
     ROBOS = {
       tg:  {nome:'Transferegov · robô', data: a ? dataRobo(a.gerado_em) : null, obs: a && a.data_carga ? 'carga do Transferegov em '+a.data_carga : ''},
