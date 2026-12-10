@@ -79,7 +79,12 @@ jobs:
 
       - name: Contratos CEPLAC · quanto já foi pago em cada contrato (Portal 2014–2025 + Tesouro do ano) para a Base Contratos
         continue-on-error: true
-        run: python scripts/contratos_pago.py saida 2>&1 | tail -20
+        run: |
+          python scripts/contratos_pago.py saida 2>&1 | tail -20
+          # sem contratos nesta rodada (API do Contratos.gov.br fora do ar): mantém o pago da rodada anterior
+          for f in contratos_pago.csv contratos_pago_sem_dono.csv; do
+            if [ ! -s "saida/$f" ] || [ "$(wc -l < saida/$f)" -lt 3 ]; then curl -sfL "https://raw.githubusercontent.com/${{ github.repository }}/dados/$f" -o "/tmp/$f" && [ "$(wc -l < /tmp/$f)" -ge 3 ] && cp "/tmp/$f" "saida/$f" && echo "$f: mantido o da rodada anterior" || true; fi
+          done
 
       - name: Painel de Execução · cadastro automático dos vigentes (contratos, parcerias, TED)
         continue-on-error: true
