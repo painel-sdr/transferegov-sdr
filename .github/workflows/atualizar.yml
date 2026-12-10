@@ -80,6 +80,8 @@ jobs:
           python scripts/contratos_api.py saida 2>&1 | tee saida/log_contratos.txt
           # a tela "Saúde dos dados" lê a 1ª linha do log: se falhou, o aviso vai para o topo
           if grep -q 'Contratos.gov.br: falhou' saida/log_contratos.txt; then { grep -m1 'Contratos.gov.br: falhou' saida/log_contratos.txt; cat saida/log_contratos.txt; } > /tmp/lc && mv /tmp/lc saida/log_contratos.txt; fi
+          # API antiga fora do ar: atualiza vigência e valor pela API de Dados Abertos do Compras (reserva)
+          if head -1 saida/log_contratos.txt | grep -qi falhou; then python scripts/contratos_dados_abertos.py saida 2>&1 | tail -40 || true; fi
         env:
           CONTRATOS_ANTERIOR: /tmp/ctr_ant
 
