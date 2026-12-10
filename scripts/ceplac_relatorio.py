@@ -219,6 +219,17 @@ def main():
                 for j in range(k - 1, -1, -1):
                     if ms[j] > 0: ms[j] += ms[k]; break
                 ms[k] = 0.0
+        # Impostos retidos (DARF/GPS/ISS) saem no mês seguinte ao pagamento da fatura: um valor pequeno
+        # (< 30% da parcela típica) logo depois de um pagamento é o imposto daquela fatura → volta para o mês dela.
+        # Sem isso, o mês só com imposto parecia "pago" e escondia a fatura que ainda falta.
+        if sa(b['form']) == 'CONTRATACAO CONTINUADA':
+            pos = sorted(v for v in ms if v > 0.004)
+            if pos:
+                ref = max(b['mensal'], pos[int(len(pos) * 0.75)] if len(pos) > 1 else pos[0])
+                for k in range(1, 12):
+                    if 0.004 < ms[k] < 0.30 * ref:
+                        for j in range(k - 1, -1, -1):
+                            if ms[j] >= 0.30 * ref: ms[j] += ms[k]; ms[k] = 0.0; break
         ms = [round(v, 2) for v in ms]
         pend = [False] * 12
         if b['sit'] == 'ATIVO' and sa(b['form']) == 'CONTRATACAO CONTINUADA':
