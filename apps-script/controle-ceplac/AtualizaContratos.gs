@@ -154,6 +154,7 @@ function atualizarContratos() {
       if (String(r[2]) === 'Unidade da Compra' && / - /.test(String(r[3]))) nomeUC[dig(r[3]).slice(0, 6)] = String(r[3]).trim(); });
     const nLin = Math.max(0, sh.getLastRow() - 1);
     const vals = nLin ? sh.getRange(2, 1, nLin, ult).getValues() : [];
+    if (api.length < 10) throw new Error('O arquivo do Contratos.gov.br veio com ' + api.length + ' contratos (a API deles falhou na rodada do robô). Nada foi alterado; rode de novo depois.');
     const avisos = [], usados = {}, log = [], agora = Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'dd/MM/yyyy HH:mm');
 
     function calcula(c, linhaAtual) {   // devolve {índice: valor} das colunas automáticas
@@ -172,7 +173,8 @@ function atualizarContratos() {
       if (C.form >= 0 && !String(linhaAtual ? linhaAtual[C.form] : '').trim()) set(C.form, formalizacao(c));
       set(C.cat, (indet || fim >= hoje) ? 'ATIVO' : 'ENCERRADO');
       const d = dig(c['CNPJ/CPF']); set(C.cnpj, d.length === 14 ? d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5') : c['CNPJ/CPF']);
-      set(C.forn, String(c['Fornecedor'] || '').replace(/^\d{2}\.\d{3}\.\d{3}\s+/, '').trim());   // MEI: tira o começo do CNPJ que vem no nome set(C.proc, c['Processo']); set(C.obj, String(c['Objeto'] || '').trim());
+      set(C.forn, String(c['Fornecedor'] || '').replace(/^\d{2}\.\d{3}\.\d{3}\s+/, '').trim());   // MEI: tira o começo do CNPJ que vem no nome
+      set(C.proc, c['Processo']); set(C.obj, String(c['Objeto'] || '').trim());
       set(C.ini, ini || ''); set(C.fim, indet ? 'Indeterminado' : fim);
       set(C.dias, indet ? 'Indeterminado' : Math.round((fim - hoje) / 86400000));
       set(C.glob, glob); set(C.anual, anual); set(C.mens, mens);

@@ -362,6 +362,8 @@ def main():
             if isinstance(c, dict) and c.get('id') not in ja and na_base(c):
                 c['_ug'], c['_ativo'], c['_base'], c['_unid'] = ug, 1, True, unid(c); cs.append(c); ja.add(c['id']); extra += 1
     print(f'Contratos.gov.br: {len(cs)} contratos ({extra} das unidades, pela Base Contratos)', flush=True)
+    if len(cs) < 10:   # a API respondeu 404/vazio para todas as UGs (ex.: 09/12/2026): não grava arquivo vazio por cima do anterior
+        raise RuntimeError(f'a API devolveu só {len(cs)} contratos para as 5 UGs (fora do ar ou endereço mudou)')
 
     def det(c):
         i = c['id']
