@@ -86,7 +86,7 @@ function atualizarRelatorio() {
                 '=G' + rr + '-H' + rr + '-I' + rr,
                 '=IF(J' + rr + '<=0.004,"Zerada",IF(I' + rr + '=0,"Sem pagamento em ' + d.ano + '","Com saldo"))'];
       });
-      se.getRange(5, 1, linE.length, 11).setValues(linE);
+      se.getRange(5, 1, linE.length, 11).setValues(loc_(linE));
       se.getRange(5, 7, linE.length, 4).setNumberFormat(BRL);
       se.getRange(5, 1, linE.length, 11).setBorder(true, true, true, true, true, true, '#d5ddd8', SpreadsheetApp.BorderStyle.SOLID);
       se.getRange(5, 10, linE.length, 1).setFontWeight('bold');
@@ -111,7 +111,7 @@ function atualizarRelatorio() {
         '=SUMIF(Empenhos!$A$5:$A$' + ultE + ',A' + rr + ',Empenhos!$J$5:$J$' + ultE + ')',
         '=MAX(0,-Y' + rr + '-AA' + rr + ')', '=MAX(0,AA' + rr + '+Y' + rr + ')', c.acum]);
     });
-    sh.getRange(PRI, 1, linhas.length, NCOL).setValues(linhas);
+    sh.getRange(PRI, 1, linhas.length, NCOL).setValues(loc_(linhas));
 
     // formatos
     const n = linhas.length;
@@ -131,7 +131,7 @@ function atualizarRelatorio() {
       const L = colL_(j);
       tot.push(j === 26 ? '' : '=SUBTOTAL(9,' + L + PRI + ':' + L + ULT + ')');
     }
-    sh.getRange(TOT, 1, 1, NCOL).setValues([tot]).setBackground('#0f3d2b').setFontColor('#ffffff').setFontWeight('bold');
+    sh.getRange(TOT, 1, 1, NCOL).setValues(loc_([tot])).setBackground('#0f3d2b').setFontColor('#ffffff').setFontWeight('bold');
     sh.getRange(TOT, 9, 1, NCOL - 8).setNumberFormat(BRL);
 
     // cartões do topo (Atrasado = competências a pagar até o mês retrasado)
@@ -143,7 +143,7 @@ function atualizarRelatorio() {
      ['=SUBTOTAL(9,W' + PRI + ':W' + ULT + ')', 5], ['=SUBTOTAL(9,X' + PRI + ':X' + ULT + ')', 7],
      ['=SUBTOTAL(9,Y' + PRI + ':Y' + ULT + ')', 9], ['=SUBTOTAL(9,AA' + PRI + ':AA' + ULT + ')', 11],
      ['=SUBTOTAL(9,AB' + PRI + ':AB' + ULT + ')', 13], ['=SUBTOTAL(9,AC' + PRI + ':AC' + ULT + ')', 15]]
-      .forEach(([f, col]) => sh.getRange(5, col).setFormula(f).setNumberFormat(BRL));
+      .forEach(([f, col]) => sh.getRange(5, col).setValue(loc_([[f]])[0][0]).setNumberFormat(BRL));
     sh.getRange(2, 1).setValue('Dados do Tesouro Gerencial de ' + (d.tesouro || '-') + ' · Contratos.gov.br · lista da Base Contratos (Controle CEPLAC) · '
       + 'atualizado em ' + agora + '. Só a coluna "Repactuação a pagar" é digitada; o resto é calculado.');
 
@@ -185,6 +185,25 @@ function atualizarRelatorio() {
   } finally {
     lock.releaseLock();
   }
+}
+
+/**
+ * As fórmulas são escritas no padrão americano (vírgula separa argumentos, ponto nos decimais).
+ * Numa planilha em português (Brasil), o Sheets lê do jeito brasileiro: ponto e vírgula entre argumentos
+ * e vírgula nos decimais. Sem esta conversão dá #ERROR!.
+ */
+function loc_(linhas) {
+  const loc = String(SpreadsheetApp.getActive().getSpreadsheetLocale() || 'pt_BR');
+  if (/^en/i.test(loc)) return linhas;
+  return linhas.map(l => l.map(v => {
+    if (typeof v !== 'string' || v.charAt(0) !== '=') return v;
+    let f = '', aspas = false;
+    for (const ch of v) {           // troca só fora de textos entre aspas
+      if (ch === '"') aspas = !aspas;
+      f += (!aspas && ch === ',') ? ';' : ch;
+    }
+    return f.replace(/(\d)\.(\d)/g, (m, a, b, i, t) => (t.charAt(i - 1) === '$' ? m : a + ',' + b));
+  }));
 }
 
 function ultimaLinhaContrato_(sh) {
