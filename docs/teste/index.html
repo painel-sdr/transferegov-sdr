@@ -2884,7 +2884,9 @@ const LEITORES = {
       prev:col('PREVISAO GASTOS'), modal:col('MODALIDADE DA COMPRA'),
       resp:(()=>{const i=H.findIndex(h=>h.startsWith('RESPONSAVEL')); return i!==-1?i:(H.length>25?25:-1);})(),
       unid:(()=>{const i=H.findIndex(h=>h==='UNIDADE'); return i!==-1?i:(H.length>26?26:-1);})(),
-      ugc:col('UNIDADE DA COMPRA'), ne25:col('EMPENHO 2025'), ne26:col('EMPENHO 2026')};
+      ugc:col('UNIDADE DA COMPRA'), ne25:col('EMPENHO 2025'), ne26:col('EMPENHO 2026'),
+      // colunas do script de contratos (07/12/2026): período atual, pago no período, saldo do período e pago desde a assinatura
+      iniPer:col('INICIO DO PERIODO'), pagoPer:col('VALOR PAGO NO PERIODO'), saldoPer:col('SALDO DO PERIODO'), pagoTot:col('VALOR PAGO NO TOTAL')};
     const g = (r,i) => i===-1 ? '' : (r[i]||'').trim();
     const out = [];
     for(const r of rows.slice(hi+1)){
@@ -2898,6 +2900,7 @@ const LEITORES = {
         fav:g(r,ix.fav), proc:g(r,ix.proc), objeto:g(r,ix.objeto), ini:g(r,ix.ini), fim:g(r,ix.fim), dias, faixa,
         global:toNum(g(r,ix.global)), anual:toNum(g(r,ix.anual)), mensal:toNum(g(r,ix.mensal)), prev:toNum(g(r,ix.prev)), modal:g(r,ix.modal),
         resp:g(r,ix.resp).replace(/\s+/g,' ').trim(), unid:g(r,ix.unid).replace(/\s+/g,' ').trim(),
+        iniPer:g(r,ix.iniPer), pagoPer:/\d/.test(g(r,ix.pagoPer)) ? toNum(g(r,ix.pagoPer)) : null, saldoPer:/\d/.test(g(r,ix.saldoPer)) ? toNum(g(r,ix.saldoPer)) : null, pagoTot:/\d/.test(g(r,ix.pagoTot)) ? toNum(g(r,ix.pagoTot)) : null,
         // notas de empenho da Base (2025 inscritas em RP e 2026), da UG da compra · somam-se às que a API do Contratos.gov.br liga ao contrato
         nesBase:(()=>{ const u = (g(r,ix.ugc).match(/\d{6}/)||g(r,ix.ug).match(/\d{6}/)||[])[0]; return u ? [...new Set((g(r,ix.ne25)+' '+g(r,ix.ne26)).toUpperCase().match(/\d{4}NE\d{6}/g)||[])].map(ne => ({ug:u, ne})) : []; })()});
     }
@@ -4150,9 +4153,18 @@ function ctrbRender(){
   const rCad = cf.filter(([, c]) => !c.a || /diferente|Inativo|vencida no Contratos/i.test(c.txt)).map(([d]) => d);
   const rSemPg = temT ? at.filter(d => (d.prev||0) > 0 && !(d._pago > 0.005)) : [];
   const v30 = at.filter(d => d.dias !== null && d.dias >= 0 && d.dias <= 30);
+  // período atual (colunas da Base Contratos): pago acima do valor do período · % pago bem à frente do % do período já passado (saldo pode acabar antes do fim)
+  const rAcima = at.filter(d => d.saldoPer !== null && d.saldoPer !== undefined && d.saldoPer < -0.005).sort((a,b) => a.saldoPer - b.saldoPer);
+  const pctPer = d => { const i = ctrbDt(d.iniPer), f = ctrbDt(d.fim), h = new Date(); if(!i || !f || f <= i || !(d.global > 0) || d.pagoPer === null || d.pagoPer === undefined) return null;
+    return {p: d.pagoPer / d.global, t: Math.min(1, Math.max(0, (h - i) / (f - i)))}; };
+  const rAcaba = at.filter(d => { const x = pctPer(d); return x && d.saldoPer >= 0 && x.p - x.t > 0.2; }).sort((a,b) => { const x = pctPer(a), y = pctPer(b); return (y.p - y.t) - (x.p - x.t); });
+  const exAc = rAcima[0] ? ' · ex.: '+rAcima[0].num+' ('+fmtBRL(rAcima[0].saldoPer).replace('-','−')+')' : '';
+  const exAb = rAcaba[0] ? (() => { const x = pctPer(rAcaba[0]); return ' · ex.: '+rAcaba[0].num+' ('+Math.round(x.p*100)+'% pago × '+Math.round(x.t*100)+'% do período)'; })() : '';
   const RK = [['fin','Financeiro', rFat.length+' com fatura vencida pendente no Contratos.gov.br', '#b3261e', rFat],
     ['prz','Prazo', venc120.length+' vencem em 120 dias'+(vencidos.length ? ' · '+vencidos.length+' já vencido(s)' : ''), '#c7861a', venc120.concat(vencidos)],
     ['exe','Execução', temT ? rSemPg.length+' com previsão e sem pagamento em 2026' : (T && T.erro ? 'Tesouro indisponível' : 'lendo o Tesouro…'), '#c7861a', rSemPg],
+    ['pac','Pago acima do valor do período', rAcima.length+' com saldo do período negativo'+exAc, '#b3261e', rAcima],
+    ['sal','Saldo pode acabar antes do fim', rAcaba.length+' com % pago bem à frente do % do período'+exAb, '#c7861a', rAcaba],
     ['cad','Cadastro', okApi ? rCad.length+' com divergência no Contratos.gov.br' : 'lendo o Contratos.gov.br…', '#2c6fa8', rCad],
     ['fis','Fiscalização', okApi ? rFis.length+' sem fiscal ou gestor ativo' : 'lendo o Contratos.gov.br…', '#2c6fa8', rFis]];
   const riscos = `<section class="card cb-c"><h3>Riscos da carteira</h3><p class="dica" style="margin:0 0 4px">contratos ativos · clique num risco para ver os contratos</p>
