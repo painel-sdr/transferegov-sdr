@@ -244,13 +244,20 @@ def main():
             # competência: o total pago no ano preenche os meses em ordem (DEZ anterior, JAN, FEV...), cada um com a média
             k0 = 0 if not vi or vi.year < ANO else vi.month
             kf = 12 if not vf or vf.year > ANO else (vf.month if vf.year == ANO else -1)
-            resto = total; k = k0
-            while resto > 0.004 and k <= kf:
-                v = min(parc, resto); comp[k] = v; resto -= v; k += 1
-            if resto > 0.004:   # pagou além dos meses (retroativo, repactuação): soma no último mês pago
-                comp[max(k - 1, k0)] += resto
-            if k - 1 >= k0 and k - 1 > k0 and comp[k - 1] < 0.5 * parc:   # último mês com menos da metade: junta ao anterior, fica a pagar
-                comp[k - 2] += comp[k - 1]; comp[k - 1] = 0.0
+            # o pagamento feito no mês m só pode cobrir competências até m-1 (o serviço é pago depois de prestado):
+            # o que se pagou em dezembro cobre no máximo novembro, e assim por diante
+            k = k0
+            for m in range(1, 13):
+                caixa = ms[m - 1]; lim = min(m - 1, kf)
+                if caixa <= 0.004 or lim < k0: continue
+                while caixa > 0.004 and k <= lim:
+                    v = min(parc - comp[k], caixa); comp[k] += v; caixa -= v
+                    if comp[k] >= parc - 0.004: k += 1
+                if caixa > 0.004:   # pagou além (retroativo, repactuação, atraso acumulado): soma no último mês que podia cobrir
+                    comp[min(max(k - 1, k0), lim)] += caixa
+            # último mês com menos da metade da parcela: junta ao anterior e fica a pagar
+            if k0 < k <= kf and 0.004 < comp[k] < 0.5 * parc:
+                comp[k - 1] += comp[k]; comp[k] = 0.0
             if b['sit'] == 'ATIVO':
                 for q in range(k0, kf + 1): pend[q] = comp[q] < 0.005
         else:
