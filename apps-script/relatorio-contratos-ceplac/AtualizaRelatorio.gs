@@ -14,7 +14,7 @@
 const URL_REL = 'https://raw.githubusercontent.com/painel-sdr/transferegov-sdr/dados/ceplac/relatorio_contratos.json';
 const ABA_C = 'Contratos', ABA_E = 'Empenhos', ABA_LOG = 'Log';
 const PRI = 9;               // primeira linha de contrato
-const NCOL = 28;             // A:AB
+const NCOL = 30;             // A:AD
 const BRL = '"R$" #,##0.00;[Red]-"R$" #,##0.00;"—"';
 const MESES = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
 
@@ -66,7 +66,7 @@ function atualizarRelatorio() {
         const n = String(l[0] || '').trim();
         if (!n) return;
         antigos[n] = true;
-        if (l[21] !== '' && l[21] !== null && Number(l[21]) !== 0) repac[n] = l[21];
+        if (l[23] !== '' && l[23] !== null && Number(l[23]) !== 0) repac[n] = l[23];   // X = Repactuação a pagar
       });
     }
     const saldoAnt = {};
@@ -102,14 +102,14 @@ function atualizarRelatorio() {
     const fmtBR = v => 'R$ ' + Number(v).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
     const linhas = C.map((c, i) => {
       const rr = PRI + i;
-      const meses = c.ms.map((v, k) => c.pend[k] ? '=-$G' + rr : (Math.abs(v) > 0.004 ? v : 0));
+      const meses = c.ms.map((v, k) => c.pend[k] ? '=-$H' + rr : (Math.abs(v) > 0.004 ? v : 0));   // DEZ anterior + JAN..DEZ
       const nes = E.filter(e => e.ctr === c.n).map(e => e.ne + ' · ' + fmtBR(saldoNe[e.ne])).join('\n');
       const vf = c.fim && c.fim !== 'Indeterminado' ? new Date(c.fim + 'T12:00:00') : 'Indeterminado';
-      return [c.n, c.fav, c.tipo, c.uf, c.sit, vf, c.mensal].concat(meses).concat([
-        '=SUMIF(H' + rr + ':S' + rr + ',">0")', '=SUMIF(H' + rr + ':S' + rr + ',"<0")',
-        repac[c.n] !== undefined ? repac[c.n] : '', '=U' + rr + '-V' + rr, nes,
+      return [c.n, c.fav, c.tipo, c.uf, c.sit, vf, c.mensal, c.parc || 0].concat(meses).concat([
+        '=SUMIF(I' + rr + ':U' + rr + ',">0")', '=SUMIF(I' + rr + ':U' + rr + ',"<0")',
+        repac[c.n] !== undefined ? repac[c.n] : '', '=W' + rr + '-X' + rr, nes,
         '=SUMIF(Empenhos!$A$5:$A$' + ultE + ',A' + rr + ',Empenhos!$J$5:$J$' + ultE + ')',
-        '=MAX(0,-W' + rr + '-Y' + rr + ')', '=MAX(0,Y' + rr + '+W' + rr + ')', c.acum]);
+        '=MAX(0,-Y' + rr + '-AA' + rr + ')', '=MAX(0,AA' + rr + '+Y' + rr + ')', c.acum]);
     });
     sh.getRange(PRI, 1, linhas.length, NCOL).setValues(linhas);
 
@@ -119,38 +119,45 @@ function atualizarRelatorio() {
       .setVerticalAlignment('top').setFontSize(10);
     sh.getRange(PRI, 1, n, 1).setFontWeight('bold');
     sh.getRange(PRI, 6, n, 1).setNumberFormat('dd/mm/yyyy').setHorizontalAlignment('center');
-    sh.getRange(PRI, 7, n, 17).setNumberFormat(BRL);
-    sh.getRange(PRI, 25, n, 4).setNumberFormat(BRL);
-    sh.getRange(PRI, 22, n, 1).setBackground('#fff6cc');
-    sh.getRange(PRI, 24, n, 1).setWrap(true).setFontSize(9);
-    [20, 23, 25].forEach(j => sh.getRange(PRI, j, n, 1).setFontWeight('bold'));
+    sh.getRange(PRI, 7, n, 19).setNumberFormat(BRL);      // G..Y
+    sh.getRange(PRI, 27, n, 4).setNumberFormat(BRL);      // AA..AD
+    sh.getRange(PRI, 24, n, 1).setBackground('#fff6cc');  // X Repactuação
+    sh.getRange(PRI, 26, n, 1).setWrap(true).setFontSize(9);
+    [22, 25, 27].forEach(j => sh.getRange(PRI, j, n, 1).setFontWeight('bold'));
 
     // linha TOTAL
-    const tot = ['TOTAL (respeita o filtro)', '', '', '', '', ''];
-    for (let j = 7; j <= NCOL; j++) {
+    const tot = ['TOTAL (respeita o filtro)', '', '', '', '', '', '', ''];
+    for (let j = 9; j <= NCOL; j++) {
       const L = colL_(j);
-      tot.push(j === 24 ? '' : '=SUBTOTAL(9,' + L + PRI + ':' + L + ULT + ')');
+      tot.push(j === 26 ? '' : '=SUBTOTAL(9,' + L + PRI + ':' + L + ULT + ')');
     }
     sh.getRange(TOT, 1, 1, NCOL).setValues([tot]).setBackground('#0f3d2b').setFontColor('#ffffff').setFontWeight('bold');
-    sh.getRange(TOT, 7, 1, NCOL - 6).setNumberFormat(BRL);
+    sh.getRange(TOT, 9, 1, NCOL - 8).setNumberFormat(BRL);
 
-    // cartões do topo
-    [['T', 1], ['U', 3], ['V', 5], ['W', 7], ['Y', 9], ['Z', 11], ['AA', 13]].forEach(([L, col]) =>
-      sh.getRange(5, col).setFormula('=SUBTOTAL(9,' + L + PRI + ':' + L + ULT + ')').setNumberFormat(BRL));
+    // cartões do topo (Atrasado = competências a pagar até o mês retrasado)
+    const mesAt = Number(Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'M'));
+    const colAtr = colL_(9 + Math.max(mesAt - 2, 0));
+    sh.getRange(4, 3).setValue('Atrasado (até ' + (mesAt >= 3 ? MESES[mesAt - 3] + '.' + String(d.ano).slice(2) : 'DEZ.' + String(d.ano - 1).slice(2)) + ')');
+    [['=SUBTOTAL(9,V' + PRI + ':V' + ULT + ')', 1],
+     ['=SUMPRODUCT((I' + PRI + ':' + colAtr + ULT + '<0)*I' + PRI + ':' + colAtr + ULT + ')', 3],
+     ['=SUBTOTAL(9,W' + PRI + ':W' + ULT + ')', 5], ['=SUBTOTAL(9,X' + PRI + ':X' + ULT + ')', 7],
+     ['=SUBTOTAL(9,Y' + PRI + ':Y' + ULT + ')', 9], ['=SUBTOTAL(9,AA' + PRI + ':AA' + ULT + ')', 11],
+     ['=SUBTOTAL(9,AB' + PRI + ':AB' + ULT + ')', 13], ['=SUBTOTAL(9,AC' + PRI + ':AC' + ULT + ')', 15]]
+      .forEach(([f, col]) => sh.getRange(5, col).setFormula(f).setNumberFormat(BRL));
     sh.getRange(2, 1).setValue('Dados do Tesouro Gerencial de ' + (d.tesouro || '-') + ' · Contratos.gov.br · lista da Base Contratos (Controle CEPLAC) · '
       + 'atualizado em ' + agora + '. Só a coluna "Repactuação a pagar" é digitada; o resto é calculado.');
 
     // cores (refaz as regras com o tamanho novo)
     const reg = [];
-    const meses = sh.getRange(PRI, 8, n, 12);
+    const meses = sh.getRange(PRI, 9, n, 13);
     reg.push(SpreadsheetApp.newConditionalFormatRule().whenNumberGreaterThan(0).setBackground('#e3f3e8').setRanges([meses]).build());
     reg.push(SpreadsheetApp.newConditionalFormatRule().whenNumberLessThan(0).setBackground('#fde2e2').setFontColor('#b42318').setRanges([meses]).build());
     reg.push(SpreadsheetApp.newConditionalFormatRule().whenNumberGreaterThan(0).setBackground('#fde2e2').setFontColor('#b42318').setBold(true)
-      .setRanges([sh.getRange(PRI, 26, n, 1)]).build());
+      .setRanges([sh.getRange(PRI, 28, n, 1)]).build());
     reg.push(SpreadsheetApp.newConditionalFormatRule().whenNumberGreaterThan(0).setFontColor('#17663a').setBold(true)
-      .setRanges([sh.getRange(PRI, 27, n, 1)]).build());
+      .setRanges([sh.getRange(PRI, 29, n, 1)]).build());
     reg.push(SpreadsheetApp.newConditionalFormatRule().whenNumberLessThan(0).setFontColor('#b42318')
-      .setRanges([sh.getRange(PRI, 21, n, 1), sh.getRange(PRI, 23, n, 1)]).build());
+      .setRanges([sh.getRange(PRI, 23, n, 1), sh.getRange(PRI, 25, n, 1)]).build());
     reg.push(SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo('ENCERRADO').setFontColor('#8a8f8c').setItalic(true)
       .setRanges([sh.getRange(PRI, 5, n, 1)]).build());
     sh.setConditionalFormatRules(reg);

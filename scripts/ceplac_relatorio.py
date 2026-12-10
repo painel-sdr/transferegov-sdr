@@ -208,39 +208,58 @@ def main():
         empenhos.append(dict(ctr=c, fav=x.get('f', ''), ne=ne, ano=a_, nat=x.get('n', ''), acao=x.get('a', ''),
                              emp=round(e_, 2), canc=round(c_, 2), pago=round(p_, 2)))
 
+    # pagos do mês anterior ao ano (dez do ano passado), pelo Portal (cache do contratos_pago.py)
+    dez_ant = collections.defaultdict(float)
+    try:
+        import gzip
+        for p in csv.DictReader(io.TextIOWrapper(gzip.open(os.path.join(SAIDA, 'contratos_pago_hist.csv.gz')), encoding='utf-8')):
+            if p['data'].startswith(f'{ANO - 1}-12'):
+                ne = p['ne']; c = equipe.get(ne)
+                if not c:
+                    i = dono_robo(ne) if ne in NE else None
+                    c = num_por_id.get(i) if i else None
+                if c: dez_ant[c] += num(p['valor'])
+    except Exception as e:
+        print('sem histórico do Portal (média sem dezembro anterior):', e)
+
+    MES_ATUAL = HOJE.month          # competências: 0 = DEZ do ano anterior, 1..12 = JAN..DEZ
     contratos = []
     for b in base:
-        ms = [0.0] * 12
+        ms = [0.0] * 12             # pago por mês (data do pagamento no Tesouro)
         for ne, c in dono.items():
             if c == b['n']:
                 for k in range(12): ms[k] += mes_ne.get(ne, [0] * 12)[k]
-        for k in range(12):   # estorno: abate do último mês com pagamento
-            if ms[k] < -0.004:
-                for j in range(k - 1, -1, -1):
-                    if ms[j] > 0: ms[j] += ms[k]; break
-                ms[k] = 0.0
-        # Impostos retidos (DARF/GPS/ISS) saem no mês seguinte ao pagamento da fatura: um valor pequeno
-        # (< 30% da parcela típica) logo depois de um pagamento é o imposto daquela fatura → volta para o mês dela.
-        # Sem isso, o mês só com imposto parecia "pago" e escondia a fatura que ainda falta.
-        if sa(b['form']) == 'CONTRATACAO CONTINUADA':
-            pos = sorted(v for v in ms if v > 0.004)
-            if pos:
-                ref = max(b['mensal'], pos[int(len(pos) * 0.75)] if len(pos) > 1 else pos[0])
-                for k in range(1, 12):
-                    if 0.004 < ms[k] < 0.30 * ref:
-                        for j in range(k - 1, -1, -1):
-                            if ms[j] >= 0.30 * ref: ms[j] += ms[k]; ms[k] = 0.0; break
-        ms = [round(v, 2) for v in ms]
-        pend = [False] * 12
-        if b['sit'] == 'ATIVO' and sa(b['form']) == 'CONTRATACAO CONTINUADA':
-            de = b['vi'].month + 1 if b['vi'] and b['vi'].year == ANO else 1
-            pagos = [k for k in range(12) if ms[k] > 0.004]
-            de = max(de, (max(pagos) + 2) if pagos else 1)
-            for k in range(de - 1, 12): pend[k] = abs(ms[k]) < 0.005
+        total = round(sum(ms), 2)
+        cont = sa(b['form']) == 'CONTRATACAO CONTINUADA'
+        vi = b['vi']; vf = data(b['vf'])
+        # média de gasto: pago nos 12 meses antes do mês atual (dez/ano anterior a mês passado) ÷ meses de contrato nesse intervalo
+        ini_m = 0 if not vi or vi < date(ANO - 1, 12, 1) else (vi.month if vi.year == ANO else 0)
+        n_m = max(1, (MES_ATUAL - 1) - ini_m + (1 if ini_m == 0 else 0)) if MES_ATUAL > 1 else 1
+        pago_12 = dez_ant.get(b['n'], 0.0) + sum(ms[:MES_ATUAL - 1])
+        media = round(pago_12 / n_m, 2) if pago_12 > 0 else 0.0
+        comp = [0.0] * 13; pend = [False] * 13; parc = 0.0
+        if cont and (media > 0 or b['mensal'] > 0):
+            # parcela = média de gasto (o que de fato se paga por mês); sem histórico, o valor mensal do contrato
+            parc = media if media > 0 else b['mensal']
+            # competência: o total pago no ano preenche os meses em ordem (DEZ anterior, JAN, FEV...), cada um com a média
+            k0 = 0 if not vi or vi.year < ANO else vi.month
+            kf = 12 if not vf or vf.year > ANO else (vf.month if vf.year == ANO else -1)
+            resto = total; k = k0
+            while resto > 0.004 and k <= kf:
+                v = min(parc, resto); comp[k] = v; resto -= v; k += 1
+            if resto > 0.004:   # pagou além dos meses (retroativo, repactuação): soma no último mês pago
+                comp[max(k - 1, k0)] += resto
+            if k - 1 >= k0 and k - 1 > k0 and comp[k - 1] < 0.5 * parc:   # último mês com menos da metade: junta ao anterior, fica a pagar
+                comp[k - 2] += comp[k - 1]; comp[k - 1] = 0.0
+            if b['sit'] == 'ATIVO':
+                for q in range(k0, kf + 1): pend[q] = comp[q] < 0.005
+        else:
+            comp = [0.0] + ms     # ATA, demanda, frete, encerrado sem parcela: mês do pagamento
+        comp = [round(v, 2) for v in comp]
         pc = pago_ctr.get(b.get('id')) or {}
-        vf = data(b['vf'])
         contratos.append(dict(n=b['n'], fav=b['fav'], tipo=b['tipo'], form=b['form'], uf=b['uf'], sit=b['sit'],
-                              fim=vf.isoformat() if vf else 'Indeterminado', mensal=round(b['mensal'], 2), ms=ms, pend=pend,
+                              fim=vf.isoformat() if vf else 'Indeterminado', mensal=round(b['mensal'], 2), media=media, parc=round(parc, 2) if cont and (media > 0 or b['mensal'] > 0) else round(b['mensal'], 2),
+                              ms=comp, pend=pend, caixa=[round(v, 2) for v in ms],
                               acum=round(num(pc.get('Pago total')), 2), novo=bool(b.get('novo'))))
     contratos.sort(key=lambda c: (c['sit'] != 'ATIVO', c['tipo'], c['n']))
 
@@ -249,7 +268,7 @@ def main():
     os.makedirs(os.path.join(SAIDA, 'ceplac'), exist_ok=True)
     json.dump(out, open(os.path.join(SAIDA, 'ceplac', 'relatorio_contratos.json'), 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
     print(f'Relatório contratos CEPLAC: {len(contratos)} contratos · {len(empenhos)} NEs · pago {ANO} R$ '
-          f'{sum(sum(v for v in c["ms"] if v > 0) for c in contratos):,.2f}')
+          f'{sum(sum(c["ms"]) for c in contratos):,.2f}')
 
 
 if __name__ == '__main__':
