@@ -200,12 +200,18 @@ def main():
             i = dono_robo(ne)
             if i and i in num_por_id: dono[ne] = num_por_id[i]
 
+    # 11/12/2026: a aba Empenhos traz TODAS as notas da UG com movimento no ano (as sem contrato ficam com "sem contrato"),
+    # para conferir pagamento que saiu por NE não ligada ao contrato
     empenhos = []
-    for ne, c in sorted(dono.items(), key=lambda t: (t[1], t[0])):
+    todas = dict(dono)
+    for ne, x in NE.items():
+        y = (x.get('y') or {}).get(str(ANO))
+        if ne not in todas and y and any(abs(v or 0) > 0.004 for v in y): todas[ne] = ''
+    for ne, c in sorted(todas.items(), key=lambda t: (t[1] == '', t[1], t[0])):
         x = NE.get(ne) or {}; y = (x.get('y') or {}).get(str(ANO)) or [0] * 9
         if ne.startswith(str(ANO)): e_, c_, p_, a_ = y[0], 0.0, y[2], str(ANO)
         else: e_, c_, p_, a_ = y[3] + y[6], y[4] + y[7], y[5] + y[8], ne[:4] + ' (RAP)'
-        empenhos.append(dict(ctr=c, fav=x.get('f', ''), ne=ne, ano=a_, nat=x.get('n', ''), acao=x.get('a', ''),
+        empenhos.append(dict(ctr=c or 'sem contrato', fav=x.get('f', ''), ne=ne, ano=a_, nat=x.get('n', ''), acao=x.get('a', ''),
                              emp=round(e_, 2), canc=round(c_, 2), pago=round(p_, 2)))
 
     # pagos do mês anterior ao ano (dez do ano passado), pelo Portal (cache do contratos_pago.py)
