@@ -43,7 +43,7 @@
 const ABAS = {
   CONFIG: ['chave', 'valor', 'nota'],
   FONTES: ['nome', 'tipo', 'url', 'ativo'],
-  USUARIOS: ['email', 'nome', 'perfil', 'ativo'],
+  USUARIOS: ['email', 'nome', 'perfil', 'ativo', 'afastado', 'afast_ini', 'afast_fim'],
   INSTRUMENTOS: ['id', 'formalizacao', 'orcamento', 'ug', 'sigla', 'atividade', 'natureza', 'numero', 'instrumento', 'proposta',
     'processo_raiz', 'favorecido', 'cnpj', 'modalidade', 'objeto', 'vigencia_ini', 'vigencia_fim', 'prorrogacao_prevista',
     'valor_global', 'valor_parcela', 'executado_anteriores', 'nes', 'regiao', 'uf', 'origem', 'criado_em', 'criado_por', 'alterado_em', 'alterado_por', 'justificativa',
@@ -52,10 +52,13 @@ const ABAS = {
   PAGAMENTOS: ['id', 'instrumento_id', 'competencia', 'processo_pagamento', 'area_demandante', 'valor', 'ne', 'recurso', 'fonte',
     'obs_orcamento', 'orcamento_por', 'orcamento_em', 'situacao', 'executor', 'distribuido_por', 'distribuido_em',
     'obs', 'informado_por', 'informado_em', 'conferido_em',
-    'analista', 'recebido_por', 'recebido_em', 'dist_orc_por', 'dist_orc_em', 'devolvido_por', 'devolvido_em', 'motivo_devolucao'],
+    'analista', 'recebido_por', 'recebido_em', 'dist_orc_por', 'dist_orc_em', 'devolvido_por', 'devolvido_em', 'motivo_devolucao',
+    'status_dicof', 'np', 'data_pagamento', 'imposto_federal', 'nf_fatura', 'envio_conformidade'],   // 10/12/2026: Minha fila no modelo da DICOF
   DDO: ['id', 'instrumento_id', 'data', 'processo', 'valor', 'situacao', 'ne', 'objeto', 'periodo', 'por', 'em'],
   TESOURO_NE: ['ne', 'tipo', 'ug', 'processo', 'favorecido', 'acao', 'fonte', 'pi', 'nd', 'desc_nd', 'empenhado', 'liquidado', 'em_liquidacao', 'pago', 'saldo', 'base_liquidado', 'carga', 'origem', 'po', 'base_pago'],
   HISTORICO: ['quando', 'email', 'acao', 'ref', 'detalhe'],
+  PF: ['id', 'recurso', 'fonte', 'categoria', 'vinculacao', 'rp', 'ug', 'tipo', 'lancamento', 'data', 'pf', 'valor', 'atendido', 'instrumento_id', 'obs', 'comunica', 'por', 'em'],   // 10/12/2026: solicitação de financeiro
+  LISTAS: ['lista', 'valor', 'por', 'em'],   // valores digitados à mão nas listas (entram na lista para todos)
   PARCELAS: ['instrumento_id', 'competencia', 'remarcada_para', 'motivo', 'obs', 'por', 'em'],   // 10/12/2026: parcela remarcada (o cronograma original fica) ou travada por motivo
   SESSOES: ['token', 'email', 'exp']
 };
@@ -552,7 +555,7 @@ function simularLiquidacao(u) {
 
 /* =========================== API (painel) =========================== */
 
-const VERSAO = '2026-12-10 · teste · parcelas (atrasadas, remarcar, motivo) e parcerias pelo cronograma';
+const VERSAO = '2026-12-10b · teste · parcelas, Minha fila DICOF, solicitação de financeiro';
 function doGet() { return json({ ok: true, servico: 'execucao', versao: VERSAO, hora: new Date().toISOString() }); }
 
 function doPost(e) {
@@ -565,7 +568,7 @@ function doPost(e) {
     if (!u) return json({ ok: false, sessao: false, msg: 'Sessão expirada. Entre de novo.' });
     if (p.acao === 'dados') return json(dados(u));
     lock.waitLock(25000);
-    const acoes = { importar: importarCadastro, buscaTesouro: buscaTesouro, instrumento: salvarInstrumento, previsao: salvarPrevisao, demanda: registrarDemanda, receber: receberProcesso, distribuirOrc: distribuirOrcamento, distribuir: distribuir, devolver: devolverAoOrcamento, limparTeste: limparTeste, pago: informarPago, repetir: repetirProcesso, desfazer: desfazer, ddo: salvarDdo, conferir: conferir, simular: simularLiquidacao, nesInfo: infoNes, vincularNe: vincularNe, parcela: salvarParcela, tesouro: (uu) => uu.perfil === 'ADMIN' ? Object.assign(carregarTesouro(), { preenchidos: preencherPelaNe() }, conferir(uu)) : { ok: false, msg: 'Só o coordenador.' } };
+    const acoes = { importar: importarCadastro, buscaTesouro: buscaTesouro, instrumento: salvarInstrumento, previsao: salvarPrevisao, demanda: registrarDemanda, receber: receberProcesso, distribuirOrc: distribuirOrcamento, distribuir: distribuir, devolver: devolverAoOrcamento, limparTeste: limparTeste, pago: informarPago, repetir: repetirProcesso, desfazer: desfazer, ddo: salvarDdo, conferir: conferir, simular: simularLiquidacao, nesInfo: infoNes, vincularNe: vincularNe, parcela: salvarParcela, statusPag: statusPagamento, conformidade: enviarConformidade, afastamento: salvarAfastamento, pf: salvarPf, tesouro: (uu) => uu.perfil === 'ADMIN' ? Object.assign(carregarTesouro(), { preenchidos: preencherPelaNe() }, conferir(uu)) : { ok: false, msg: 'Só o coordenador.' } };
     const f = acoes[p.acao];
     const r = f ? f(u, p) : { ok: false, msg: 'Ação desconhecida.' };
     SpreadsheetApp.flush();
@@ -576,7 +579,7 @@ function doPost(e) {
     try { lock.releaseLock(); } catch (x) {}   // 06/12/2026: solta a fila antes de montar a resposta (com 100 pessoas, ninguém espera a base dos outros)
     if (r.ok && p.devolver) {
       if (pedaco) r.parcial = { pedaco: pedaco, pagamentos: null };
-      else if (soPag) { let pg = lerTudo('PAGAMENTOS'); if (u.perfil === 'EXECUTOR') pg = pg.filter(x => igual(x.executor, u.email)); r.parcial = { pagamentos: pg, ddo: u.perfil === 'EXECUTOR' ? [] : (p.acao === 'ddo' ? lerTudo('DDO') : null), parcelas: p.acao === 'parcela' ? lerParcelas() : null }; }
+      else if (soPag) { let pg = lerTudo('PAGAMENTOS'); if (u.perfil === 'EXECUTOR') pg = pg.filter(x => igual(x.executor, u.email)); r.parcial = { pagamentos: pg, ddo: u.perfil === 'EXECUTOR' ? [] : (p.acao === 'ddo' ? lerTudo('DDO') : null), parcelas: p.acao === 'parcela' ? lerParcelas() : null, pfs: p.acao === 'pf' ? lerTudo('PF') : null, listas: lerTudo('LISTAS') }; }
       else r.dados = dados(u);   // mexeu em instrumento/previsão/Tesouro: base inteira
     }
     return json(r);
@@ -687,13 +690,13 @@ function dados(u) {
     inst = inst.filter(i => ids[i.id]);
     const usadas = {}; inst.forEach(i => i.nes_vinculadas.concat(i.nes_sugeridas || []).forEach(n => usadas[n] = 1)); tes = tes.filter(t => usadas[t.ne]);
   }
-  const equipe = b.usu.filter(x => /EXECUTOR|ADMIN/i.test(x.perfil)).map(x => ({ email: String(x.email).toLowerCase(), nome: x.nome || x.email }));
+  const equipe = b.usu.filter(x => /EXECUTOR|ADMIN/i.test(x.perfil)).map(x => ({ email: String(x.email).toLowerCase(), nome: x.nome || x.email, afastado: x.afastado || '', afast_ini: ymd(x.afast_ini), afast_fim: ymd(x.afast_fim) }));
   const equipeOrc = b.usu.filter(x => /^(ORCAMENTO|CHEFE_ORCAMENTO)$/i.test(x.perfil) || (u.perfil === 'ADMIN' && igual(x.email, u.email)))
     .map(x => ({ email: String(x.email).toLowerCase(), nome: x.nome || x.email }));
   ANO_EXEC = Number(b.cfg.ANO) || 2027;
   return {
     ok: true, eu: u, ano: ano(), equipeOrc: equipeOrc, competencias: competenciasDoAno(), nomeUg: NOME_UG,
-    instrumentos: inst, previsao: b.previsao, pagamentos: pags, parcelas: u.perfil === 'EXECUTOR' ? [] : lerParcelas(), ddo: u.perfil === 'EXECUTOR' ? [] : lerTudo('DDO'),
+    instrumentos: inst, previsao: b.previsao, pagamentos: pags, parcelas: u.perfil === 'EXECUTOR' ? [] : lerParcelas(), pfs: u.perfil === 'EXECUTOR' ? [] : lerTudo('PF'), listas: lerTudo('LISTAS'), ddo: u.perfil === 'EXECUTOR' ? [] : lerTudo('DDO'),
     tesouro: tes, totalTesouro: b.totalTesouro,
     equipe: equipe, importacao: b.cfg.ULTIMA_IMPORTACAO || '', carga: b.cfg.ULTIMA_CARGA || '', conferencia: b.cfg.ULTIMA_CONFERENCIA || '', agora: agora()
   };
@@ -702,7 +705,7 @@ function dados(u) {
 /* 06/12/2026 · Tesouro é D-1 (carga uma vez por dia). Entre uma carga e outra o painel só calcula:
    saldo livre da NE = saldo do Tesouro − demandas já comprometidas com ela (enviadas, distribuídas, informadas, a ajustar). */
 const ACOES_INST = ['instrumento', 'vincularNe', 'previsao'];   // mexem num instrumento só: a base em cache é remendada, não refeita
-const ACOES_PAG = ['demanda', 'receber', 'distribuirOrc', 'distribuir', 'devolver', 'pago', 'repetir', 'desfazer', 'ddo', 'parcela'];
+const ACOES_PAG = ['demanda', 'receber', 'distribuirOrc', 'distribuir', 'devolver', 'pago', 'repetir', 'desfazer', 'ddo', 'parcela', 'statusPag', 'conformidade', 'pf'];
 const SIT_COMPROMETE = ['SALDO_OK', 'DISTRIBUIDO', 'INFORMADO', 'AJUSTAR'];
 function saldoLivreNe(ne, ug, excetoId) {
   const tes = tesouroEmCache().filter(t => String(t.ne).toUpperCase() === String(ne).toUpperCase() && String(t.ug) === String(ug)).reduce((a, t) => a + num(t.saldo), 0);
@@ -948,6 +951,67 @@ function salvarParcela(u, p) {
   hist(u, p.tipo === 'remarcar' ? 'parcela remarcada' : 'parcela travada', p.instrumento_id, p.competencia + (p.tipo === 'remarcar' ? ' → ' + p.para : ' · ' + p.motivo + (p.obs ? ' · ' + p.obs : '')));
   return { ok: true };
 }
+/* 10/12/2026 · Minha fila no modelo da DICOF: status (lista suspensa que aceita valor novo), envio à conformidade, afastamento */
+function guardarNaLista(lista, valor, u) {
+  valor = String(valor || '').trim(); if (!valor) return;
+  let s = sh('LISTAS');
+  if (!s) { s = SpreadsheetApp.getActive().insertSheet('LISTAS'); s.getRange(1, 1, 1, 4).setValues([ABAS.LISTAS]).setFontWeight('bold').setBackground('#155a30').setFontColor('#ffffff'); s.setFrozenRows(1); }
+  const ja = lerTudo('LISTAS').some(x => x.lista === lista && String(x.valor).toLowerCase() === valor.toLowerCase());
+  if (!ja) s.appendRow([lista, valor, u.email, agora()]);
+}
+function podeMexerPag(u, c) { return u.perfil === 'ADMIN' || igual(c.executor, u.email); }
+function statusPagamento(u, p) {
+  const c = lerUm('PAGAMENTOS', p.id); if (!c) return { ok: false, msg: 'Pagamento não encontrado.' };
+  if (!podeMexerPag(u, c)) return { ok: false, msg: 'Este item não está na sua fila.' };
+  garantirCabecalhos(['PAGAMENTOS']);
+  atualizar('PAGAMENTOS', c.id, { status_dicof: String(p.status || '').trim() });
+  guardarNaLista('status', p.status, u);
+  hist(u, 'status', c.id, (c.status_dicof || '—') + ' → ' + (p.status || '—'));
+  return { ok: true };
+}
+function enviarConformidade(u, p) {
+  const c = lerUm('PAGAMENTOS', p.id); if (!c) return { ok: false, msg: 'Pagamento não encontrado.' };
+  if (!podeMexerPag(u, c)) return { ok: false, msg: 'Este item não está na sua fila.' };
+  if (!/INFORMADO|CONFIRMADO|AJUSTAR/.test(c.situacao)) return { ok: false, msg: 'Informe o pagamento antes de enviar à conformidade.' };
+  garantirCabecalhos(['PAGAMENTOS']);
+  const d = p.limpar ? '' : (p.data || Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'yyyy-MM-dd'));
+  atualizar('PAGAMENTOS', c.id, { envio_conformidade: d });
+  hist(u, p.limpar ? 'envio à conformidade desfeito' : 'enviado à conformidade', c.id, d);
+  return { ok: true };
+}
+function afastadoHoje(email) {
+  const x = lerTudo('USUARIOS').find(y => igual(y.email, email)); if (!x || String(x.afastado).toUpperCase() !== 'SIM') return false;
+  const h = Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'yyyy-MM-dd'), i = ymd(x.afast_ini), f = ymd(x.afast_fim);
+  return (!i || h >= i) && (!f || h <= f);
+}
+function salvarAfastamento(u, p) {
+  const email = String(p.email || u.email).toLowerCase();
+  if (email !== String(u.email).toLowerCase() && u.perfil !== 'ADMIN') return { ok: false, msg: 'Só o coordenador muda o afastamento de outra pessoa.' };
+  garantirCabecalhos(['USUARIOS']);
+  const s = sh('USUARIOS'), v = s.getDataRange().getValues(), cab = v[0];
+  for (let r = 1; r < v.length; r++) if (igual(v[r][0], email)) {
+    const ca = cab.indexOf('afastado'), ci = cab.indexOf('afast_ini'), cf = cab.indexOf('afast_fim');
+    s.getRange(r + 1, ca + 1).setValue(p.afastado ? 'SIM' : 'NÃO'); s.getRange(r + 1, ci + 1).setValue(p.afastado ? (p.ini || '') : ''); s.getRange(r + 1, cf + 1).setValue(p.afastado ? (p.fim || '') : '');
+    hist(u, p.afastado ? 'afastamento' : 'fim do afastamento', email, p.afastado ? (p.ini || '?') + ' a ' + (p.fim || '?') : '');
+    return { ok: true };
+  }
+  return { ok: false, msg: 'Usuário não encontrado na aba USUARIOS.' };
+}
+/* 10/12/2026 · Solicitação de financeiro (PF): o que foi pedido, atendido e o não atendido (calculado na tela) */
+function salvarPf(u, p) {
+  if (!podeCadastrar(u)) return { ok: false, msg: 'Só o coordenador e o Orçamento registram solicitação de financeiro.' };
+  let s = sh('PF');
+  if (!s) { s = SpreadsheetApp.getActive().insertSheet('PF'); s.getRange(1, 1, 1, ABAS.PF.length).setValues([ABAS.PF]).setFontWeight('bold').setBackground('#155a30').setFontColor('#ffffff'); s.setFrozenRows(1); s.getRange('B:I').setNumberFormat('@'); }
+  if (p.excluir) { const r = linhaDe('PF', p.excluir); if (r > 0) s.deleteRow(r); hist(u, 'PF excluída', p.excluir, ''); return { ok: true }; }
+  const d = p.dados || {};
+  if (!d.recurso || !d.ug || !(num(d.valor) > 0)) return { ok: false, msg: 'Preencha recurso, UG e valor.' };
+  ['recurso', 'fonte', 'categoria', 'vinculacao', 'rp', 'ug', 'tipo', 'lancamento'].forEach(k => guardarNaLista(k, d[k], u));
+  const o = { recurso: d.recurso, fonte: d.fonte || '', categoria: d.categoria || '', vinculacao: d.vinculacao || '', rp: d.rp || '', ug: d.ug, tipo: d.tipo || '', lancamento: d.lancamento || 'Solicitação',
+    data: d.data || '', pf: d.pf || '', valor: Math.abs(num(d.valor)), atendido: d.atendido === '' || d.atendido === undefined ? '' : Math.abs(num(d.atendido)), instrumento_id: d.instrumento_id || '', obs: d.obs || '', comunica: d.comunica || '', por: u.email, em: agora() };
+  if (d.id) { if (!atualizar('PF', d.id, o)) return { ok: false, msg: 'PF não encontrada.' }; hist(u, 'PF alterada', d.id, o.pf); return { ok: true, id: d.id }; }
+  o.id = 'F' + Date.now().toString(36).toUpperCase(); anexar('PF', o); hist(u, 'PF registrada', o.id, o.pf + ' · ' + o.valor);
+  return { ok: true, id: o.id };
+}
 function registrarDemanda(u, p) {
   if (!podeCadastrar(u)) return { ok: false, msg: 'Só o Orçamento ou o coordenador registram demanda.' };
   const i = lerUm('INSTRUMENTOS', p.instrumento_id);
@@ -981,6 +1045,7 @@ function distribuir(u, p) {
   (p.itens || []).forEach(it => {
     const c = lerTudo('PAGAMENTOS').find(x => x.id === it.id);
     if (!c || !it.executor || [SIT.SALDO_OK, SIT.DISTRIBUIDO].indexOf(c.situacao) < 0) return;
+    if (afastadoHoje(it.executor)) return;   // 10/12/2026: afastado não recebe processo
     atualizar('PAGAMENTOS', c.id, { executor: it.executor, distribuido_por: u.email, distribuido_em: agora(), situacao: SIT.DISTRIBUIDO });
     hist(u, 'distribuído', c.id, it.executor); n++;
   });
@@ -1034,7 +1099,10 @@ function informarPago(u, p) {
   if (!p.processo) return { ok: false, msg: 'Informe o processo SEI do pagamento.' };
   if (!(num(p.valor) > 0)) return { ok: false, msg: 'Informe o valor liquidado (bruto).' };
   if (!/^(EXE001|RAP001)$/.test(p.recurso || '')) return { ok: false, msg: 'Escolha EXE001 ou RAP001.' };
-  atualizar('PAGAMENTOS', c.id, { processo_pagamento: p.processo, valor: num(p.valor), recurso: p.recurso, competencia: p.competencia || c.competencia, obs: p.obs || '', informado_por: u.email, informado_em: agora(), situacao: SIT.INFORMADO });
+  garantirCabecalhos(['PAGAMENTOS']);
+  const extra = {}; ['np', 'data_pagamento', 'imposto_federal', 'nf_fatura', 'status_dicof'].forEach(k => { if (p[k] !== undefined && p[k] !== '') extra[k] = p[k]; });
+  ['imposto_federal', 'status_dicof'].forEach(k => { if (extra[k]) guardarNaLista(k === 'status_dicof' ? 'status' : 'imposto', extra[k], u); });
+  atualizar('PAGAMENTOS', c.id, Object.assign({ processo_pagamento: p.processo, valor: num(p.valor), recurso: p.recurso, competencia: p.competencia || c.competencia, obs: p.obs || '', informado_por: u.email, informado_em: agora(), situacao: SIT.INFORMADO }, extra));
   hist(u, 'informado pago', c.id, p.processo + ' · ' + num(p.valor) + ' · ' + p.recurso + (p.obs ? ' · ' + p.obs : ''));
   return { ok: true };
 }

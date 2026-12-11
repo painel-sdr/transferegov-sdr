@@ -86,6 +86,13 @@ table.lista td{vertical-align:middle}
 .filtro-orc{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}
 .filtro-orc label{font-size:13px;font-weight:600;color:#3d5a4b;display:flex;flex-direction:column;gap:4px}
 .abas{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 14px}
+.fila-topo{display:grid;grid-template-columns:1.6fr 1fr 1.2fr;gap:14px;margin-bottom:14px}@media(max-width:1100px){.fila-topo{grid-template-columns:1fr}}
+.cnts{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}.cnt{background:#f4f7f4;border-radius:10px;padding:8px 10px}.cnt span{display:block;font-size:12px;color:var(--mudo)}.cnt b{font-size:24px;font-family:"Barlow Semi Condensed"}
+.cnt.pos b{color:var(--verde2)}.cnt.amb b{color:var(--ambar)}.cnt.neg b{color:var(--vermelho)}
+.anel-card{display:flex;align-items:center;gap:14px}.anel{width:84px;height:84px;border-radius:50%;display:grid;place-items:center;flex:none}.anel i{width:62px;height:62px;border-radius:50%;background:#fff;display:grid;place-items:center;font-style:normal;font-weight:700;font-size:18px}
+.stx input{font-weight:700}.stx.ab input{background:var(--ambarbg);color:var(--ambar)}.stx.ok input,.stx.ok b{background:var(--verdebg);color:var(--verde2)}.stx.dv input,.stx.dv b{background:var(--vermbg);color:var(--vermelho)}.stx.df input,.stx.df b{background:var(--azulbg);color:var(--azul)}.stx.ab b{background:var(--ambarbg);color:var(--ambar)}
+.stx b{display:inline-block;padding:3px 8px;border-radius:8px;font-size:12px}
+.pf-meses{display:grid;grid-template-columns:repeat(12,1fr);gap:6px}.pf-meses div{background:#f4f7f4;border-radius:8px;padding:6px}.pf-meses span,.pf-meses small{display:block;font-size:11px;color:var(--mudo)}.pf-meses i{display:block;height:6px;background:#e1e8e2;border-radius:4px;margin-top:4px;overflow:hidden}.pf-meses em{display:block;height:100%;background:var(--verde2)}
 .abas small{opacity:.75;margin-left:4px}
 .chk{display:flex;gap:8px;align-items:center;font-weight:600;font-size:13px}
 .chk input{width:17px;height:17px;accent-color:#1f6b3a}
@@ -368,7 +375,7 @@ function aplicarResposta(r){
     var pz = r.parcial.pedaco;
     if(pz){ D.instrumentos = D.instrumentos.filter(function(i){ return pz.ids.indexOf(i.id) < 0; }).concat(pz.instrumentos); D.tesouro = D.tesouro.concat(pz.tesouro || []);
       if(pz.previsao) D.previsao = D.previsao.filter(function(x){ return pz.ids.indexOf(x.instrumento_id) < 0; }).concat(pz.previsao); }
-    if(r.parcial.pagamentos) D.pagamentos = r.parcial.pagamentos; if(r.parcial.ddo) D.ddo = r.parcial.ddo; if(r.parcial.parcelas) D.parcelas = r.parcial.parcelas;
+    if(r.parcial.pagamentos) D.pagamentos = r.parcial.pagamentos; if(r.parcial.ddo) D.ddo = r.parcial.ddo; if(r.parcial.parcelas) D.parcelas = r.parcial.parcelas; if(r.parcial.pfs) D.pfs = r.parcial.pfs; if(r.parcial.listas) D.listas = r.parcial.listas;
     ls(K_DADOS, D); montar(); return true; }
   if(r.dados && r.dados.ok){ D = r.dados; ls(K_DADOS, r.dados); montar(); return true; }
   return false;
@@ -389,9 +396,11 @@ function otimista(o){
     case 'distribuirOrc': o.itens.forEach(function(it){ var y = pg(it.id); if(y){ y.analista = it.analista; if(!/^(REFORCO|DEVOLVIDO)$/.test(y.situacao)) y.situacao = 'NO_ORCAMENTO'; } }); return true;
     case 'distribuir': o.itens.forEach(function(it){ var y = pg(it.id); if(y){ y.executor = it.executor; y.distribuido_por = eu; y.distribuido_em = ag; y.situacao = 'DISTRIBUIDO'; } }); return true;
     case 'devolver': x = pg(o.id); if(!x) return false; x.situacao = x.analista ? 'DEVOLVIDO' : 'RECEBIDO'; x.executor = ''; x.motivo_devolucao = o.motivo; x.devolvido_por = eu; x.devolvido_em = ag; return true;
-    case 'pago': x = pg(o.id); if(!x) return false; x.processo_pagamento = o.processo; x.valor = o.valor; x.recurso = o.recurso; x.competencia = o.competencia || x.competencia; x.obs = o.obs; x.informado_por = eu; x.informado_em = ag; x.situacao = 'INFORMADO'; return true;
+    case 'pago': x = pg(o.id); if(!x) return false; ['np', 'data_pagamento', 'imposto_federal', 'nf_fatura', 'status_dicof'].forEach(function(k){ if(o[k]) x[k] = o[k]; }); x.processo_pagamento = o.processo; x.valor = o.valor; x.recurso = o.recurso; x.competencia = o.competencia || x.competencia; x.obs = o.obs; x.informado_por = eu; x.informado_em = ag; x.situacao = 'INFORMADO'; return true;
     case 'desfazer': x = pg(o.id); if(!x) return false; x.informado_por = ''; x.informado_em = ''; x.situacao = 'DISTRIBUIDO'; return true;
     case 'previsao': (o.itens || []).forEach(function(it){ var v = Math.abs(num(it.valor)), r = D.previsao.filter(function(q){ return q.instrumento_id === o.instrumento_id && q.competencia === it.competencia; })[0]; if(r) r.valor = v; else D.previsao.push({instrumento_id: o.instrumento_id, competencia: it.competencia, valor: v}); }); return true;
+    case 'statusPag': x = pg(o.id); if(!x) return false; x.status_dicof = o.status; return true;
+    case 'conformidade': x = pg(o.id); if(!x) return false; x.envio_conformidade = o.limpar ? '' : (o.data || ag.slice(0, 10)); return true;
     case 'parcela':
       var an = (IX.parc[o.instrumento_id] || {})[o.competencia] || {};
       D.parcelas = (D.parcelas || []).filter(function(q){ return !(q.instrumento_id === o.instrumento_id && q.competencia === o.competencia); });
@@ -434,6 +443,7 @@ var TELAS = [
   {id: 'geral', nome: 'Visão geral do ano', perfis: ['ADMIN','CHEFE_ORCAMENTO','ORCAMENTO']},
   {id: 'orcamento', nome: 'Orçamento', perfis: ['ADMIN','CHEFE_ORCAMENTO','ORCAMENTO'], n: function(){ return D.pagamentos.filter(function(p){ return chefeOrc() ? p.situacao === 'RECEBIDO' : (/^(NO_ORCAMENTO|DEVOLVIDO)$/.test(p.situacao) && String(p.analista || '').toLowerCase() === D.eu.email); }).length; }},
   {id: 'ddo', nome: 'Autorizações (DDO)', perfis: ['ADMIN','CHEFE_ORCAMENTO','ORCAMENTO']},
+  {id: 'pf', nome: 'Solicitação de financeiro', perfis: ['ADMIN','CHEFE_ORCAMENTO','ORCAMENTO']},
   {id: 'distribuir', nome: 'Distribuir', perfis: ['ADMIN'], n: function(){ return D.pagamentos.filter(function(p){ return p.situacao === 'SALDO_OK'; }).length; }},
   {id: 'fila', nome: 'Minha fila', perfis: ['ADMIN','EXECUTOR'], n: function(){ return D.pagamentos.filter(function(p){ return p.executor === D.eu.email && /DISTRIBUIDO|AJUSTAR/.test(p.situacao); }).length; }},
   {id: 'instrumentos', nome: 'Instrumentos', perfis: ['ADMIN','CHEFE_ORCAMENTO','ORCAMENTO','EXECUTOR']}
@@ -448,7 +458,7 @@ function desenhar(){
   D.instrumentos.forEach(function(i){ delete i._c; delete i._k; });
   indexar();
   desenharMenu();
-  var h = {geral: telaGeral, orcamento: telaOrcamento, ddo: telaDdo, distribuir: telaDistribuir, fila: telaFila, instrumentos: telaInstrumentos}[VIEW]();
+  var h = {geral: telaGeral, orcamento: telaOrcamento, ddo: telaDdo, distribuir: telaDistribuir, fila: telaFila, pf: telaPf, instrumentos: telaInstrumentos}[VIEW]();
   $('tela').innerHTML = h + '<p class="rodape">Site não oficial — controle interno.</p>'; var sl = $('selo-teste'); if(sl) sl.hidden = !temTeste();
   [].forEach.call(document.querySelectorAll('textarea[data-auto]'), autoAltura);
 }
@@ -848,31 +858,126 @@ function telaDistribuir(){
   var redis = D.pagamentos.filter(function(p){ return p.situacao === 'DISTRIBUIDO'; });
   return cab('Distribuir', 'Chegam aqui as demandas com saldo confirmado pelo Orçamento. Só o coordenador e o chefe de divisão distribuem — caso a caso.') +
     '<div style="display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start"><div class="card rolar" style="flex:3 1 560px;min-width:0"><h3>Sem executor <small>' + itens.length + '</small></h3>' +
-    (itens.length ? '<table><tr><th>Instrumento</th><th>Comp.</th><th>Processo SEI</th><th class="n">Valor</th><th>Recurso</th><th>Executor</th><th></th></tr>' + itens.map(function(p){ return '<tr><td>' + linhaInst(inst(p.instrumento_id)) + '</td><td>' + comp(p.competencia) + '</td><td>' + esc(p.processo_pagamento) + '</td><td class="n">' + brl(p.valor) + '</td><td>' + rec(p.recurso) + '</td><td><select class="mini" data-exec="' + esc(p.id) + '" aria-label="Executor"><option value="">Escolher</option>' + D.equipe.map(function(x){ return '<option value="' + esc(x.email) + '">' + esc(x.nome) + '</option>'; }).join('') + '</select></td><td><button class="lk" type="button" data-devolver="' + esc(p.id) + '">Devolver ao orçamento</button></td></tr>' + linhaDevolver(p, 7); }).join('') + '</table><div class="acoes" style="margin-top:12px"><button class="bt" type="button" id="bt-distribuir">Confirmar distribuição</button></div>' : '<div class="vazio">Nada aguardando distribuição.</div>') + '</div>' +
+    (itens.length ? '<table><tr><th>Instrumento</th><th>Comp.</th><th>Processo SEI</th><th class="n">Valor</th><th>Recurso</th><th>Executor</th><th></th></tr>' + itens.map(function(p){ return '<tr><td>' + linhaInst(inst(p.instrumento_id)) + '</td><td>' + comp(p.competencia) + '</td><td>' + esc(p.processo_pagamento) + '</td><td class="n">' + brl(p.valor) + '</td><td>' + rec(p.recurso) + '</td><td><select class="mini" data-exec="' + esc(p.id) + '" aria-label="Executor"><option value="">Escolher</option>' + D.equipe.map(function(x){ return '<option value="' + esc(x.email) + '"' + (afastadoAgora(x) ? ' disabled' : '') + '>' + esc(x.nome) + (afastadoAgora(x) ? ' (afastado' + (x.afast_fim ? ' até ' + dt(x.afast_fim) : '') + ')' : '') + '</option>'; }).join('') + '</select></td><td><button class="lk" type="button" data-devolver="' + esc(p.id) + '">Devolver ao orçamento</button></td></tr>' + linhaDevolver(p, 7); }).join('') + '</table><div class="acoes" style="margin-top:12px"><button class="bt" type="button" id="bt-distribuir">Confirmar distribuição</button></div>' : '<div class="vazio">Nada aguardando distribuição.</div>') + '</div>' +
     '<div class="card" style="flex:1 1 240px"><h3>Carga atual</h3>' + D.equipe.map(function(x){ return '<div style="display:flex;justify-content:space-between"><b>' + esc(x.nome) + '</b><span>' + (carga[x.email] || 0) + '</span></div><div class="barra"><i style="width:' + Math.round((carga[x.email] || 0) / max * 100) + '%"></i></div>'; }).join('') + '<p class="rodape">Executores: aba USUARIOS da planilha (perfil EXECUTOR).</p></div></div>' +
     (redis.length ? '<div class="card rolar"><h3>Já distribuídas · a pagar</h3><table><tr><th>Instrumento</th><th>Comp.</th><th>Processo</th><th>Executor</th><th>Desde</th></tr>' + redis.map(function(p){ return '<tr><td>' + linhaInst(inst(p.instrumento_id)) + '</td><td>' + comp(p.competencia) + '</td><td>' + esc(p.processo_pagamento) + '</td><td>' + esc(nomeDe(p.executor)) + '</td><td>' + dt(p.distribuido_em) + '</td></tr>'; }).join('') + '</table></div>' : '');
 }
 
 /* ---------- Minha fila ---------- */
+/* 10/12/2026 · listas suspensas que aceitam valor novo: a lista padrão + o que alguém já digitou (aba LISTAS) */
+var LISTA_PADRAO = {
+  status: ['Pendente OR. bancária', 'Ordem B. no processo', 'Liquidado', 'Falta GEROP', 'Pendente inst. cobrança', 'Corrigir dados', 'Fazer despacho conf.', 'Assinar despacho', 'Pendente R4/R2', 'Concluído', 'Concluído resumo'],
+  imposto: ['R2000', 'R4000', 'R2000 / R4000', 'Não'],
+  recurso: ['EXE001', 'RAP001'], fonte: ['1000', '1050', '1444'], categoria: ['C · Custeio', 'D · Investimento'], vinculacao: ['400', '405', '407', '408', '409'],
+  rp: ['2 · discricionária', '6 · emenda individual', '7 · emenda de bancada', '8 · emenda de comissão', '9 · emenda de relator'],
+  ug: ['130010', '420013', '130141', '130255', '135098'], tipo: ['Diárias e passagens', 'TED', 'Convênio / termo', 'Despesas administrativas (contratos)'], lancamento: ['Solicitação', 'Devolução / ajuste SIOR']
+};
+function listaDe(k){ var b = (LISTA_PADRAO[k] || []).slice(); (D.listas || []).forEach(function(x){ var v = String(x.valor || ''); if(x.lista === k && v && !b.some(function(y){ return y.toLowerCase() === v.toLowerCase(); })) b.push(v); }); return b; }
+function combo(nome, k, v, extra){ return '<input class="mini" list="dl-' + k + '" name="' + nome + '" value="' + esc(v == null ? '' : v) + '" data-lista="' + k + '" autocomplete="off" placeholder="escolha ou digite"' + (extra || '') + '>'; }
+function datalists(){ return Object.keys(LISTA_PADRAO).map(function(k){ return '<datalist id="dl-' + k + '">' + listaDe(k).map(function(v){ return '<option value="' + esc(v) + '"></option>'; }).join('') + '</datalist>'; }).join(''); }
+/* digitou algo parecido com um item da lista (só muda maiúscula, acento, espaço ou pontuação): usa o da lista */
+function parecidoNaLista(k, v){ var n = function(x){ return norm(x).replace(/[^a-z0-9]/g, ''); }, a = n(v); if(!a) return ''; return listaDe(k).filter(function(y){ return y !== v && n(y) === a; })[0] || ''; }
+var COR_STATUS = function(s){ var n = norm(s); return /conclu/.test(n) ? 'ok' : /corrigir/.test(n) ? 'dv' : /(r4|r2|darf|reinf|despacho|conf)/.test(n) ? 'df' : s ? 'ab' : ''; };
+
+/* ---------- Minha fila (modelo da aba do executor da DICOF) ---------- */
+var FILA_F = 'aberto';
+function euNaEquipe(){ return (D.equipe || []).filter(function(x){ return x.email === String(D.eu.email).toLowerCase(); })[0] || {}; }
+function afastadoAgora(x){ if(String(x.afastado || '').toUpperCase() !== 'SIM') return false; var h = new Date().toISOString().slice(0, 10); return (!x.afast_ini || h >= x.afast_ini) && (!x.afast_fim || h <= x.afast_fim); }
 function telaFila(){
   var meu = function(p){ return FILA_TODAS ? !!p.executor : p.executor === D.eu.email; };
-  var abertos = D.pagamentos.filter(function(p){ return meu(p) && /DISTRIBUIDO|AJUSTAR/.test(p.situacao); }).sort(function(a, b){ return (a.situacao === 'AJUSTAR' ? 0 : 1) - (b.situacao === 'AJUSTAR' ? 0 : 1) || a.competencia.localeCompare(b.competencia); });
-  var feitos = D.pagamentos.filter(function(p){ return meu(p) && /INFORMADO|CONFIRMADO/.test(p.situacao); }).sort(function(a, b){ return String(b.informado_em).localeCompare(String(a.informado_em)); });
-  var linhas = abertos.map(function(p){
-    var i = inst(p.instrumento_id), r = p.recurso || 'EXE001';
-    return '<tr data-linha="' + esc(p.id) + '"><td>' + linhaInst(i) + (FILA_TODAS ? '<span class="s">Executor: ' + esc(nomeDe(p.executor)) + '</span>' : '') + (p.situacao === 'AJUSTAR' ? '<span class="s" style="color:var(--vermelho)">Tesouro não mostrou essa liquidação na NE ' + esc(p.ne) + '. Confira valor e NE.</span>' : '') + '</td>' +
-      '<td><select class="mini" name="competencia" aria-label="Competência">' + D.competencias.map(function(m){ return '<option value="' + m + '"' + (m === p.competencia ? ' selected' : '') + '>' + comp(m) + '</option>'; }).join('') + '</select></td>' +
-      '<td><input class="mini" name="processo" value="' + esc(p.processo_pagamento) + '" style="width:190px" aria-label="Processo SEI do pagamento"></td>' +
-      '<td><input class="mini" name="valor" value="' + v2(p.valor) + '" style="width:140px;text-align:right" aria-label="Valor liquidado (bruto)"></td>' +
-      '<td><select class="mini" name="recurso" aria-label="Recurso"><option' + (r === 'EXE001' ? ' selected' : '') + '>EXE001</option><option' + (r === 'RAP001' ? ' selected' : '') + '>RAP001</option></select><span class="s">' + esc(p.ne) + ' · fonte ' + esc(p.fonte) + '</span></td>' +
-      '<td><input class="mini" name="obs" value="' + esc(p.obs) + '" placeholder="observação" style="width:170px" aria-label="Observação"></td>' +
-      '<td>' + st(p.situacao) + '</td><td style="white-space:nowrap"><button class="bt peq" type="button" data-pago="' + esc(p.id) + '">Informar pago</button> <button class="bt sec peq" type="button" data-repetir="' + esc(p.id) + '" title="Outro pagamento no mesmo processo">+ mesmo processo</button>' + (p.situacao === 'DISTRIBUIDO' ? '<br><button class="lk" type="button" data-devolver="' + esc(p.id) + '" style="margin-top:6px">Devolver ao orçamento</button>' : '') + '</td></tr>' + linhaDevolver(p, 8);
+  var todos = D.pagamentos.filter(function(p){ return meu(p) && /DISTRIBUIDO|AJUSTAR|INFORMADO|CONFIRMADO/.test(p.situacao); });
+  var aberto = function(p){ return /DISTRIBUIDO|AJUSTAR/.test(p.situacao); }, pago = function(p){ return /INFORMADO|CONFIRMADO/.test(p.situacao); };
+  var darf = function(p){ return /(r4|r2|darf|reinf)/.test(norm(p.status_dicof)) && !/conclu/.test(norm(p.status_dicof)); }, corrigir = function(p){ return /corrigir/.test(norm(p.status_dicof)); };
+  var nA = todos.filter(aberto).length, nP = todos.filter(pago).length, nS = todos.filter(function(p){ return !!p.envio_conformidade; }).length, pct = todos.length ? Math.round(nP / todos.length * 100) : 0;
+  var filtros = {aberto: aberto, pago: pago, corrigir: corrigir, darf: darf, todos: function(){ return true; }};
+  var lst = todos.filter(filtros[FILA_F] || aberto).sort(function(a, b){ return (aberto(a) ? 0 : 1) - (aberto(b) ? 0 : 1) || (a.situacao === 'AJUSTAR' ? 0 : 1) - (b.situacao === 'AJUSTAR' ? 0 : 1) || String(a.competencia).localeCompare(String(b.competencia)); });
+  var dias = todos.filter(function(p){ return pago(p) && p.distribuido_em && (p.data_pagamento || p.informado_em); }).map(function(p){ return (new Date(String(p.data_pagamento || p.informado_em).slice(0, 10)) - new Date(String(p.distribuido_em).slice(0, 10))) / 864e5; }).filter(function(d){ return d >= 0; });
+  var medio = dias.length ? Math.round(dias.reduce(function(a, d){ return a + d; }, 0) / dias.length) : null;
+  var eu = euNaEquipe(), af = String(eu.afastado || '').toUpperCase() === 'SIM';
+  var cont = function(r, v, cls){ return '<div class="cnt ' + (cls || '') + '"><span>' + r + '</span><b>' + v + '</b></div>'; };
+  var topo = '<div class="fila-topo">' +
+    '<div class="card"><h3 style="margin:0 0 8px">Processos no ano</h3><div class="cnts">' + cont('Entrada', todos.length) + cont('Pagos', nP, 'pos') + cont('Em aberto', nA, 'amb') + cont('DARF / REINF pendente', todos.filter(darf).length, 'neg') + cont('Saída (conformidade)', nS) + '</div></div>' +
+    '<div class="card anel-card"><div class="anel" style="background:conic-gradient(var(--verde2) 0 ' + pct + '%,#e1e8e2 ' + pct + '% 100%)"><i>' + pct + '%</i></div><div><b style="display:block">Processos finalizados</b><div class="mudo" style="font-size:13px">' + nP + ' pagos de ' + todos.length + ' recebidos</div>' + (medio !== null ? '<div class="mudo" style="font-size:13px">tempo médio: ' + medio + ' dia(s) da chegada ao pagamento</div>' : '') + '</div></div>' +
+    (FILA_TODAS ? '' : '<div class="card"><h3 style="margin:0 0 6px">Afastamento</h3><div style="display:flex;gap:8px;flex-wrap:wrap"><label class="mudo" style="font-size:12px;flex:1 1 110px">Situação<select class="mini" id="af-sit" style="width:100%"><option value="">Ativo</option><option value="SIM"' + (af ? ' selected' : '') + '>Afastado</option></select></label><label class="mudo" style="font-size:12px;flex:1 1 130px">Início<input class="mini" type="date" id="af-ini" value="' + esc(eu.afast_ini || '') + '" style="width:100%"></label><label class="mudo" style="font-size:12px;flex:1 1 130px">Fim<input class="mini" type="date" id="af-fim" value="' + esc(eu.afast_fim || '') + '" style="width:100%"></label></div><div class="acoes" style="margin-top:6px;justify-content:space-between"><span class="s">Afastado: o coordenador não distribui processo para você no período.</span><button class="bt sec peq" type="button" data-af-salvar>Salvar</button></div></div>') + '</div>';
+  var chip = function(id, rot, n){ return '<button type="button" class="chip' + (FILA_F === id ? ' on' : '') + '" data-fila-f="' + id + '">' + rot + ' <small>' + n + '</small></button>'; };
+  var linhas = lst.map(function(p){
+    var i = inst(p.instrumento_id), r = p.recurso || 'EXE001', ab = aberto(p), t = p.ne ? IX.tes[p.ne + '|' + i.ug] : null;
+    var stc = '<span class="stx ' + COR_STATUS(p.status_dicof) + '">' + combo('status', 'status', p.status_dicof, ' data-status-pag="' + esc(p.id) + '" style="width:170px"') + '</span>';
+    var neTxt = p.ne ? esc(p.ne) + rec(r) + (t ? '<span class="s">saldo ' + brl(t.saldo) + '</span>' : '') : '<span class="neg">sem NE</span>';
+    var cel = ab ? {
+      comp: '<select class="mini" name="competencia" aria-label="Competência">' + D.competencias.map(function(m){ return '<option value="' + m + '"' + (m === p.competencia ? ' selected' : '') + '>' + comp(m) + '</option>'; }).join('') + '</select>',
+      proc: '<input class="mini" name="processo" value="' + esc(p.processo_pagamento) + '" style="width:175px" aria-label="Processo SEI do pagamento">',
+      imp: combo('imposto_federal', 'imposto', p.imposto_federal || '', ' style="width:120px"'),
+      nf: '<input class="mini" name="nf_fatura" value="' + esc(p.nf_fatura || '') + '" style="width:120px" placeholder="nº da NF">',
+      np: '<input class="mini" name="np" value="' + esc(p.np || '') + '" style="width:110px" placeholder="NP 36">',
+      valor: '<input class="mini" name="valor" value="' + v2(p.valor) + '" style="width:125px;text-align:right" aria-label="Valor bruto">',
+      rec: '<select class="mini" name="recurso" aria-label="Recurso"><option' + (r === 'EXE001' ? ' selected' : '') + '>EXE001</option><option' + (r === 'RAP001' ? ' selected' : '') + '>RAP001</option></select>',
+      dpg: '<input class="mini" type="date" name="data_pagamento" value="' + esc(String(p.data_pagamento || '').slice(0, 10)) + '">',
+      conf: '—',
+      bt: '<button class="bt peq" type="button" data-pago="' + esc(p.id) + '">Informar pago</button> <button class="bt sec peq" type="button" data-repetir="' + esc(p.id) + '" title="Outro pagamento no mesmo processo">+ mesmo processo</button>' + (p.situacao === 'DISTRIBUIDO' ? '<br><button class="lk" type="button" data-devolver="' + esc(p.id) + '" style="margin-top:6px">Devolver ao orçamento</button>' : '') +
+        '<input type="hidden" name="obs" value="' + esc(p.obs || '') + '">'
+    } : {
+      comp: comp(p.competencia), proc: esc(p.processo_pagamento), imp: esc(p.imposto_federal || '—'), nf: esc(p.nf_fatura || '—'), np: esc(p.np || '—'), valor: brl(p.valor), rec: '',
+      dpg: p.data_pagamento ? dt(String(p.data_pagamento).slice(0, 10)) : (p.informado_em ? dt(p.informado_em).slice(0, 10) + '<span class="s">informado</span>' : '—'),
+      conf: p.envio_conformidade ? dt(String(p.envio_conformidade).slice(0, 10)) + ' <button class="lk" type="button" data-conf-limpar="' + esc(p.id) + '">desfazer</button>' : '<span class="s" style="color:var(--ambar)">falta enviar</span>',
+      bt: (p.envio_conformidade ? '' : '<button class="bt sec peq" type="button" data-conf="' + esc(p.id) + '">Enviar à conformidade</button> ') + (p.situacao === 'INFORMADO' ? '<button class="lk" type="button" data-desfazer="' + esc(p.id) + '">Desfazer pago</button>' : '')
+    };
+    return '<tr data-linha="' + esc(p.id) + '"><td>' + stc + '<span class="s">' + st(p.situacao) + '</span>' + (p.situacao === 'AJUSTAR' ? '<span class="s" style="color:var(--vermelho)">Tesouro não mostrou essa liquidação na NE ' + esc(p.ne) + '</span>' : '') + '</td>' +
+      '<td>' + (p.distribuido_em ? dt(p.distribuido_em).slice(0, 10) : '—') + (FILA_TODAS ? '<span class="s">' + esc(nomeDe(p.executor)) + '</span>' : '') + '</td><td>' + cel.proc + '</td><td>' + esc(i.ug) + '</td>' +
+      '<td><b>' + esc(favTxt(i)) + '</b><span class="s">' + esc(i.cnpj || '') + '</span></td><td>' + cel.comp + '</td><td>' + esc(i.numero || i.instrumento || '—') + '</td><td>' + cel.imp + '</td><td>' + cel.nf + '</td><td>' + cel.np + '</td>' +
+      '<td>' + neTxt + (ab ? cel.rec : '') + '</td><td class="n">' + cel.valor + '</td><td>' + cel.dpg + '</td><td>' + cel.conf + '</td><td style="white-space:nowrap">' + cel.bt + '</td></tr>' + linhaDevolver(p, 15);
   }).join('');
-  var lf = feitos.map(function(p){ var i = inst(p.instrumento_id); return '<tr><td>' + linhaInst(i) + '</td><td>' + comp(p.competencia) + '</td><td>' + esc(p.processo_pagamento) + '</td><td class="n">' + brl(p.valor) + '</td><td>' + rec(p.recurso) + '</td><td>' + esc(p.obs || '—') + '</td><td>' + st(p.situacao) + (p.conferido_em && p.situacao === 'CONFIRMADO' ? '<span class="s">' + dt(p.conferido_em) + '</span>' : '') + '</td><td>' + (p.situacao === 'INFORMADO' ? '<button class="bt sec peq" type="button" data-desfazer="' + esc(p.id) + '">Desfazer</button>' : '') + '</td></tr>'; }).join('');
-  return cab(FILA_TODAS ? 'Fila de todos os executores' : 'Minha fila', 'Depois de pagar (Contratos.gov / SIAFI), informe o processo SEI do pagamento, a competência, o valor liquidado bruto (com os impostos), o recurso e a observação. No dia seguinte a contraprova compara com o liquidado da NE no Tesouro; se não bater, volta como “Ajustar”.') +
-    (admin() ? '<label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="fila-todas"' + (FILA_TODAS ? ' checked' : '') + ' style="width:18px;height:18px;accent-color:#1f6b3a"> Ver a fila de todos (coordenação)</label>' : '') +
-    '<div class="card rolar"><h3>A pagar <small>' + abertos.length + '</small></h3>' + (linhas ? '<table style="min-width:1250px"><tr><th>Instrumento</th><th>Comp.</th><th>Processo SEI do pagamento</th><th class="n">Valor liquidado</th><th>Recurso</th><th>Observação</th><th>Situação</th><th></th></tr>' + linhas + '</table>' : '<div class="vazio">Nada a pagar na fila.</div>') + '</div>' +
-    '<div class="card rolar"><h3>Informados</h3>' + (lf ? '<table><tr><th>Instrumento</th><th>Comp.</th><th>Processo SEI</th><th class="n">Valor</th><th>Recurso</th><th>Observação</th><th>Situação</th><th></th></tr>' + lf + '</table>' : '<div class="vazio">Nenhum pagamento informado ainda.</div>') + '</div>';
+  return cab(FILA_TODAS ? 'Fila de todos os executores' : 'Minha fila · ' + esc(D.eu.nome), 'O que o coordenador distribuiu para pagar. Depois de pagar, informe NP, data do pagamento, imposto e NF; depois, o envio à conformidade. O status é a etapa do processo (lista da DICOF; dá para digitar um novo).') +
+    (admin() ? '<label style="display:flex;gap:8px;align-items:center;font-weight:600;margin-bottom:10px"><input type="checkbox" id="fila-todas"' + (FILA_TODAS ? ' checked' : '') + ' style="width:18px;height:18px;accent-color:#1f6b3a"> Ver a fila de todos (coordenação)</label>' : '') +
+    topo + datalists() +
+    '<div class="abas">' + chip('aberto', 'Em aberto', nA) + chip('pago', 'Pagos', nP) + chip('corrigir', 'Corrigir dados', todos.filter(corrigir).length) + chip('darf', 'DARF / REINF', todos.filter(darf).length) + chip('todos', 'Todos', todos.length) + '</div>' +
+    '<div class="card rolar">' + (linhas ? '<table style="min-width:1900px"><tr><th>Status</th><th>Chegou</th><th>Nº processo SEI</th><th>UG</th><th>Favorecido · CNPJ</th><th>Competência</th><th>Contrato</th><th>Imposto federal</th><th>NF / fatura</th><th>Situação (NP)</th><th>NE · saldo</th><th class="n">Valor bruto</th><th>Pagamento</th><th>Envio conformidade</th><th></th></tr>' + linhas + '</table>' : '<div class="vazio">Nada aqui.</div>') + '</div>';
+}
+
+/* ---------- Solicitação de financeiro (PF) ---------- */
+var PF_F = {f: 'todas', rec: '', ug: '', tipo: '', rp: ''}, PF_ED = null;
+function pfSit(x){ if(/devolu/i.test(x.lancamento || '')) return 'DEVOLVIDA'; if(x.atendido === '' || x.atendido == null) return 'AGUARDANDO'; var a = num(x.atendido), v = num(x.valor); return a >= v - 0.01 ? 'ATENDIDA' : (a > 0 ? 'PARCIAL' : 'NÃO ATENDIDA'); }
+function telaPf(){
+  var todas = (D.pfs || []).slice().sort(function(a, b){ return String(b.data).localeCompare(String(a.data)); });
+  var sol = todas.filter(function(x){ return !/devolu/i.test(x.lancamento || ''); }), dev = todas.filter(function(x){ return /devolu/i.test(x.lancamento || ''); });
+  var tot = function(l, k){ return l.reduce(function(a, x){ return a + num(x[k]); }, 0); };
+  var vSol = tot(sol, 'valor') - tot(dev, 'valor'), vAt = tot(sol, 'atendido'), agu = sol.filter(function(x){ return pfSit(x) === 'AGUARDANDO'; }), nao = sol.filter(function(x){ return /NÃO|PARCIAL/.test(pfSit(x)); });
+  var vNao = nao.reduce(function(a, x){ return a + num(x.valor) - num(x.atendido); }, 0);
+  var k = function(r, v, s, cls){ return '<div class="kpi ' + (cls || '') + '"><span>' + r + '</span><b>' + v + '</b><small>' + s + '</small></div>'; };
+  var meses = []; for(var m = 1; m <= 12; m++) meses.push(D.ano + '-' + ('0' + m).slice(-2));
+  var porMes = meses.map(function(mm){ var l = sol.filter(function(x){ return String(x.data).slice(0, 7) === mm; }); return {m: mm, s: tot(l, 'valor'), a: tot(l, 'atendido')}; });
+  var vis = todas.filter(function(x){ var s = pfSit(x);
+    if(PF_F.f === 'nao' && !/NÃO|PARCIAL/.test(s)) return false; if(PF_F.f === 'agu' && s !== 'AGUARDANDO') return false;
+    if(PF_F.rec && x.recurso !== PF_F.rec) return false; if(PF_F.ug && String(x.ug) !== PF_F.ug) return false; if(PF_F.tipo && x.tipo !== PF_F.tipo) return false; if(PF_F.rp && x.rp !== PF_F.rp) return false; return true; });
+  var sel = function(id, rot, lista, v){ return '<label>' + rot + '<select class="mini" data-pf-f="' + id + '"><option value="">Todos</option>' + lista.map(function(o){ return '<option' + (o === v ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('') + '</select></label>'; };
+  var chip = function(id, rot, n){ return '<button type="button" class="chip' + (PF_F.f === id ? ' on' : '') + '" data-pf-chip="' + id + '">' + rot + ' <small>' + n + '</small></button>'; };
+  var corSit = {ATENDIDA: 'ok', PARCIAL: 'ab', 'NÃO ATENDIDA': 'dv', AGUARDANDO: 'df', DEVOLVIDA: 'df'};
+  var linhas = vis.map(function(x){ var s = pfSit(x), na = /devolu/i.test(x.lancamento || '') || s === 'AGUARDANDO' ? null : num(x.valor) - num(x.atendido), ins = x.instrumento_id ? inst(x.instrumento_id) : null;
+    return '<tr><td><b>' + esc(x.recurso) + '</b></td><td>' + esc(x.fonte) + '</td><td>' + esc(x.categoria) + '</td><td>' + esc(x.vinculacao) + '</td><td>' + esc(String(x.rp || '').split(' ')[0]) + '</td><td>' + esc(x.ug) + '</td><td>' + esc(x.tipo) + '</td><td>' + (/devolu/i.test(x.lancamento || '') ? '<b style="color:var(--azul)">' + esc(x.lancamento) + '</b>' : esc(x.lancamento || 'Solicitação')) + '</td>' +
+      '<td>' + dt(String(x.data).slice(0, 10)) + '</td><td>' + esc(x.pf) + '</td><td class="n">' + brl(x.valor) + '</td><td class="n">' + (x.atendido === '' ? '—' : brl(x.atendido)) + '</td><td class="n' + (na > 0.004 ? ' neg' : '') + '">' + (na === null ? '—' : (na > 0.004 ? '−' + brl(na) : brl(0))) + '</td>' +
+      '<td>' + (ins && ins.id ? '<b>' + esc(titulo(ins)) + '</b><span class="s">' + esc(favTxt(ins)) + '</span>' : '') + esc(x.obs || '') + '</td><td>' + esc(x.comunica || '') + '</td><td><span class="stx ' + corSit[s] + '"><b>' + s + '</b></span></td>' +
+      '<td style="white-space:nowrap">' + (cadastra() ? '<button class="lk" type="button" data-pf-ed="' + esc(x.id) + '">Editar</button>' : '') + '</td></tr>'; }).join('');
+  return cab('Solicitação de financeiro (PF)', 'O que foi pedido de financeiro (PF), o atendido e o que ficou sem atender, por UG, tipo e RP. As listas aceitam valor novo: o que for digitado passa a aparecer para todos.', cadastra() ? '<button class="bt" type="button" data-pf-ed="novo">+ Nova solicitação</button>' : '') +
+    datalists() + (PF_ED ? formPf(PF_ED === 'novo' ? {} : (todas.filter(function(x){ return x.id === PF_ED; })[0] || {})) : '') +
+    '<div class="kpis" style="margin-bottom:12px">' + k('Solicitado no ano', brlc(vSol), sol.length + ' PF(s)' + (dev.length ? ' · ' + dev.length + ' devolução(ões) descontada(s)' : '')) + k('Atendido', brlc(vAt), vSol ? Math.round(vAt / vSol * 100) + '% do solicitado' : '—', 'pos') + k('Não atendido', brlc(vNao), nao.length + ' PF(s) com saldo', vNao > 0 ? 'neg' : '') + k('Aguardando', brlc(tot(agu, 'valor')), agu.length + ' sem resposta') + '</div>' +
+    '<div class="card" style="margin-bottom:12px"><h3>Solicitado × atendido por mês</h3><div class="pf-meses">' + porMes.map(function(x){ var pc = x.s ? Math.min(100, Math.round(x.a / x.s * 100)) : 0; return '<div title="Solicitado ' + brl(x.s) + ' · atendido ' + brl(x.a) + '"><span>' + comp(x.m) + '</span><b>' + (x.s ? brlk(x.s) : '—') + '</b><i><em style="width:' + pc + '%"></em></i><small>' + (x.s ? 'atend. ' + brlk(x.a) : '') + '</small></div>'; }).join('') + '</div></div>' +
+    '<div class="abas">' + chip('todas', 'Todas', todas.length) + chip('nao', 'Não atendidas', nao.length) + chip('agu', 'Aguardando', agu.length) + '</div>' +
+    '<div class="filtros" style="margin-bottom:10px">' + sel('rec', 'Recurso', listaDe('recurso'), PF_F.rec) + sel('rp', 'RP', listaDe('rp'), PF_F.rp) + sel('ug', 'UG', listaDe('ug'), PF_F.ug) + sel('tipo', 'Tipo', listaDe('tipo'), PF_F.tipo) + '</div>' +
+    '<div class="card rolar">' + (linhas ? '<table style="min-width:1700px"><tr><th>Recurso</th><th>Fonte</th><th>Categoria</th><th>Vinc.</th><th>RP</th><th>UG</th><th>Tipo</th><th>Lançamento</th><th>Solicitada em</th><th>PF</th><th class="n">Valor PF</th><th class="n">Atendido</th><th class="n">Não atendido</th><th>Instrumento / observação</th><th>Comunica</th><th>Situação</th><th></th></tr>' + linhas + '</table>' : '<div class="vazio">Nenhuma solicitação' + (todas.length ? ' com esses filtros' : ' registrada ainda. Use “+ Nova solicitação”.') + '</div>') + '</div>';
+}
+function formPf(x){
+  var c = function(rot, nome, k){ return '<label class="campo">' + rot + combo(nome, k, x[nome]) + '</label>'; };
+  var insts = D.instrumentos.filter(function(i){ return /TED|conv|termo|repasse/i.test(i.formalizacao || ''); });
+  return '<form class="card" data-pf-form="' + esc(x.id || '') + '"><h3>' + (x.id ? 'Editar solicitação ' + esc(x.pf || '') : 'Nova solicitação de financeiro') + '</h3><div class="form">' +
+    c('Recurso', 'recurso', 'recurso') + c('Fonte', 'fonte', 'fonte') + c('Categoria', 'categoria', 'categoria') + c('Vinculação', 'vinculacao', 'vinculacao') + c('RP', 'rp', 'rp') + c('UG', 'ug', 'ug') + c('Tipo', 'tipo', 'tipo') + c('Lançamento', 'lancamento', 'lancamento') +
+    '<label class="campo">Data da solicitação<input type="date" name="data" value="' + esc(String(x.data || new Date().toISOString()).slice(0, 10)) + '"></label>' +
+    '<label class="campo">PF<input name="pf" value="' + esc(x.pf || '') + '" placeholder="' + D.ano + 'PF000001"></label>' +
+    '<label class="campo">Valor da PF<input name="valor" value="' + (x.valor ? v2(x.valor) : '') + '" placeholder="R$ 0,00" inputmode="numeric"></label>' +
+    '<label class="campo">Valor atendido <small>(em branco = aguardando)</small><input name="atendido" value="' + (x.atendido !== '' && x.atendido != null ? v2(x.atendido) : '') + '" placeholder="R$ 0,00" inputmode="numeric"></label>' +
+    '<label class="campo">Instrumento (TED, convênio)<select name="instrumento_id"><option value="">—</option>' + insts.map(function(i){ return '<option value="' + esc(i.id) + '"' + (i.id === x.instrumento_id ? ' selected' : '') + '>' + esc(titulo(i) + ' · ' + favTxt(i)) + '</option>'; }).join('') + '</select></label>' +
+    '<label class="campo">Comunica<input name="comunica" value="' + esc(x.comunica || '') + '" placeholder="' + D.ano + '/3043153"></label>' +
+    '<label class="campo tudo">Observação<input name="obs" value="' + esc(x.obs || '') + '"></label>' +
+    '<div class="acoes tudo">' + (x.id ? '<button class="lk" type="button" data-pf-excluir="' + esc(x.id) + '" style="margin-right:auto;color:var(--vermelho)">Excluir</button>' : '') + '<button class="bt sec" type="button" data-pf-cancelar>Cancelar</button><button class="bt" type="button" data-pf-salvar>Salvar</button></div></div></form>';
 }
 
 /* ---------- Instrumentos: busca, ficha, cadastro ---------- */
@@ -999,6 +1104,21 @@ $('tela').addEventListener('click', function(e){
   if((x = t.closest('[data-rever]'))){ var p = D.pagamentos.filter(function(q){ return q.id === x.dataset.rever; })[0]; ABERTO = {inst: p.instrumento_id, pag: p.id}; desenhar(); document.querySelector('form[data-demanda]').scrollIntoView({behavior: 'smooth'}); return; }
   if(t.closest('[data-fechar-dem]')){ ABERTO = null; desenhar(); return; }
   if((x = t.closest('[data-limpar-teste]'))){ if(x.dataset.ok !== '1'){ x.dataset.ok = '1'; x.textContent = 'Confirmar: apagar teste'; return aviso('Clique de novo para apagar T1–T4, as NEs de teste e tudo ligado a eles. O histórico fica.'); } x.disabled = true; acao({acao: 'limparTeste'}, function(r){ return r.msg; }); return; }
+  if((x = t.closest('[data-fila-f]'))){ FILA_F = x.dataset.filaF; desenhar(); return; }
+  if(t.closest('[data-af-salvar]')){ var afs = $('af-sit').value === 'SIM', afi = $('af-ini').value, aff = $('af-fim').value; if(afs && aff && afi && aff < afi) return aviso('O fim é antes do início.', true); acao({acao: 'afastamento', afastado: afs, ini: afi, fim: aff}, afs ? 'Afastamento registrado.' : 'Você está ativo.'); return; }
+  if((x = t.closest('[data-conf]'))){ x.disabled = true; acao({acao: 'conformidade', id: x.dataset.conf}, 'Enviado à conformidade.'); return; }
+  if((x = t.closest('[data-conf-limpar]'))){ x.disabled = true; acao({acao: 'conformidade', id: x.dataset.confLimpar, limpar: true}, 'Envio à conformidade desfeito.'); return; }
+  if((x = t.closest('[data-pf-chip]'))){ PF_F.f = x.dataset.pfChip; desenhar(); return; }
+  if((x = t.closest('[data-pf-ed]'))){ PF_ED = x.dataset.pfEd; desenhar(); window.scrollTo(0, 0); return; }
+  if(t.closest('[data-pf-cancelar]')){ PF_ED = null; desenhar(); return; }
+  if((x = t.closest('[data-pf-excluir]'))){ if(x.dataset.ok !== '1'){ x.dataset.ok = '1'; x.textContent = 'Confirmar exclusão'; return; } PF_ED = null; acao({acao: 'pf', excluir: x.dataset.pfExcluir}, 'Solicitação excluída.'); return; }
+  if((x = t.closest('[data-pf-salvar]'))){
+    var fp = x.closest('form'), dp = {id: fp.dataset.pfForm || ''};
+    ['recurso', 'fonte', 'categoria', 'vinculacao', 'rp', 'ug', 'tipo', 'lancamento', 'data', 'pf', 'comunica', 'obs', 'instrumento_id'].forEach(function(k){ dp[k] = fp[k].value.trim(); });
+    dp.valor = num(fp.valor.value); dp.atendido = fp.atendido.value.trim() === '' ? '' : num(fp.atendido.value);
+    if(!dp.recurso || !dp.ug) return aviso('Preencha recurso e UG.', true); if(!(dp.valor > 0)) return aviso('Informe o valor da PF.', true);
+    x.disabled = true; PF_ED = null; acao({acao: 'pf', dados: dp}, 'Solicitação salva.'); return;
+  }
   if((x = t.closest('[data-parc-ed]'))){ PARC_ED = {id: x.dataset.pi, m: x.dataset.pm, tipo: x.dataset.parcEd}; desenhar(); return; }
   if(t.closest('[data-parc-cancelar]')){ PARC_ED = null; desenhar(); return; }
   if((x = t.closest('[data-atr-f]'))){ ORC.af = x.dataset.atrF; desenhar(); return; }
@@ -1043,7 +1163,7 @@ $('tela').addEventListener('click', function(e){
     x.disabled = true; ABERTO = null; F.dem = ''; ORC.aba = o.saldoOk ? 'env' : 'refo'; acao(o, o.saldoOk ? 'Saldo confirmado — enviado ao financeiro.' : (o.ne ? 'Reforço de NE registrado.' : 'Sem NE — aguardando empenho.')); return;
   }
   if(t.id === 'bt-distribuir'){ var itens = [].map.call(document.querySelectorAll('[data-exec]'), function(s){ return {id: s.dataset.exec, executor: s.value}; }).filter(function(i){ return i.executor; }); if(!itens.length) return aviso('Escolha o executor de pelo menos um item.', true); t.disabled = true; acao({acao: 'distribuir', itens: itens}, function(r){ return r.n + ' item(ns) distribuído(s).'; }); return; }
-  if((x = t.closest('[data-pago]'))){ var tr = x.closest('tr'), g = function(n){ return tr.querySelector('[name=' + n + ']').value.trim(); }; var pg = {acao: 'pago', id: x.dataset.pago, processo: g('processo'), competencia: g('competencia'), valor: num(g('valor')), recurso: g('recurso'), obs: g('obs')}; if(!pg.processo) return aviso('Informe o processo SEI do pagamento.', true); if(!(pg.valor > 0)) return aviso('Informe o valor liquidado bruto.', true); x.disabled = true; acao(pg, 'Pagamento informado. A contraprova com o Tesouro confirma depois.'); return; }
+  if((x = t.closest('[data-pago]'))){ var tr = x.closest('tr'), g = function(n){ return tr.querySelector('[name=' + n + ']').value.trim(); }; var pg = {acao: 'pago', id: x.dataset.pago, processo: g('processo'), competencia: g('competencia'), valor: num(g('valor')), recurso: g('recurso'), obs: g('obs'), np: g('np'), data_pagamento: g('data_pagamento'), imposto_federal: g('imposto_federal'), nf_fatura: g('nf_fatura'), status_dicof: g('status')}; if(!pg.processo) return aviso('Informe o processo SEI do pagamento.', true); if(!(pg.valor > 0)) return aviso('Informe o valor liquidado bruto.', true); x.disabled = true; acao(pg, 'Pagamento informado. A contraprova com o Tesouro confirma depois.'); return; }
   if((x = t.closest('[data-repetir]'))){ x.disabled = true; acao({acao: 'repetir', id: x.dataset.repetir}, 'Nova linha no mesmo processo — preencha valor e competência.'); return; }
   if((x = t.closest('[data-desfazer]'))){ x.disabled = true; acao({acao: 'desfazer', id: x.dataset.desfazer}, 'Desfeito — voltou para a fila.'); return; }
   if((x = t.closest('[data-tesouro]'))){ x.disabled = true; x.textContent = 'Lendo o Tesouro…'; acao({acao: 'tesouro'}, function(r){ return (r.log || []).join(' · ') + ' · ' + r.confirmados + ' confirmado(s), ' + r.ajustar + ' a ajustar'; }); return; }
@@ -1084,6 +1204,9 @@ $('tela').addEventListener('change', function(e){
   if(t.id === 'il-ord'){ IL.ord = t.value; desenhar(); }
   if(t.tagName === 'SELECT' && t.dataset.fi){ FI[t.dataset.fi] = t.value; F.lim = 60; desenhar(); }
   if(t.id === 'orc-todas'){ ORC.todas = t.checked; desenhar(); }
+  if(t.dataset && t.dataset.lista){ var sug = parecidoNaLista(t.dataset.lista, t.value.trim()); if(sug){ t.value = sug; aviso('Usei “' + sug + '”, que já está na lista.'); } }
+  if(t.dataset && t.dataset.statusPag){ acao({acao: 'statusPag', id: t.dataset.statusPag, status: t.value.trim()}, 'Status: ' + (t.value.trim() || '—')); }
+  if(t.dataset && t.dataset.pfF){ PF_F[t.dataset.pfF] = t.value; desenhar(); }
   if(t.id === 'atr-tipo'){ ORC.at = t.value; desenhar(); }
   if(t.id === 'atr-ug'){ ORC.au = t.value; desenhar(); }
   if(t.id === 'atr-mot'){ ORC.am = t.value; desenhar(); }
