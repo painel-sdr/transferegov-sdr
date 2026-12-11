@@ -206,7 +206,7 @@ def main():
     todas = dict(dono)
     for ne, x in NE.items():
         y = (x.get('y') or {}).get(str(ANO))
-        if ne not in todas and y and any(abs(v or 0) > 0.004 for v in y): todas[ne] = ''
+        if ne not in todas and (y is not None or ne.startswith(str(ANO))): todas[ne] = ''   # todas as do ano, até as zeradas
     for ne, c in sorted(todas.items(), key=lambda t: (t[1] == '', t[1], t[0])):
         x = NE.get(ne) or {}; y = (x.get('y') or {}).get(str(ANO)) or [0] * 9
         if ne.startswith(str(ANO)): e_, c_, p_, a_ = y[0], 0.0, y[2], str(ANO)
@@ -289,7 +289,7 @@ def main():
                 if e['ne'] in sf['saldos'] and e['ne'].startswith(str(ANO)): e['siafi'] = sf['saldos'][e['ne']]; ja.add(e['ne'])
             # NE que o SIAFI já mostra e o Tesouro (D-1) ainda não: entra com o saldo do SIAFI
             for ne_, v in sorted(sf['saldos'].items()):
-                if ne_ in ja or not ne_.startswith(str(ANO)) or abs(v) < 0.005: continue
+                if ne_ in ja or not ne_.startswith(str(ANO)): continue   # entra até a zerada (a equipe quer a relação completa)
                 c_ = equipe.get(ne_) or ''
                 if not c_:
                     i_ = dono_robo(ne_) if ne_ in NE else None
