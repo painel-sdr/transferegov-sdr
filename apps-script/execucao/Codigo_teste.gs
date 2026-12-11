@@ -37,6 +37,7 @@
  *  DDO           autorizações do ano (controle interno, não afeta Tesouro)
  *  TESOURO_NE    uma linha por NE, lida dos CSVs (empenhado, liquidado, pago, saldo)
  *  HISTORICO     quem fez o quê
+ *  PARCELAS      (10/12/2026) parcela prevista remarcada para outro mês ou travada por motivo (cláusula suspensiva, prestação de contas…)
  */
 
 const ABAS = {
@@ -55,6 +56,7 @@ const ABAS = {
   DDO: ['id', 'instrumento_id', 'data', 'processo', 'valor', 'situacao', 'ne', 'objeto', 'periodo', 'por', 'em'],
   TESOURO_NE: ['ne', 'tipo', 'ug', 'processo', 'favorecido', 'acao', 'fonte', 'pi', 'nd', 'desc_nd', 'empenhado', 'liquidado', 'em_liquidacao', 'pago', 'saldo', 'base_liquidado', 'carga', 'origem', 'po', 'base_pago'],
   HISTORICO: ['quando', 'email', 'acao', 'ref', 'detalhe'],
+  PARCELAS: ['instrumento_id', 'competencia', 'remarcada_para', 'motivo', 'obs', 'por', 'em'],   // 10/12/2026: parcela remarcada (o cronograma original fica) ou travada por motivo
   SESSOES: ['token', 'email', 'exp']
 };
 const SIT = { RECEBIDO: 'RECEBIDO', NO_ORCAMENTO: 'NO_ORCAMENTO', DEVOLVIDO: 'DEVOLVIDO', REFORCO: 'REFORCO', SALDO_OK: 'SALDO_OK', DISTRIBUIDO: 'DISTRIBUIDO', INFORMADO: 'INFORMADO', CONFIRMADO: 'CONFIRMADO', AJUSTAR: 'AJUSTAR' };
@@ -489,7 +491,8 @@ function importarCadastro(u) {
   // previsão: parcerias/TED pelo cronograma; contratos pela parcela e vigência. Só preenche competência que ainda não existe.
   const ps = sh('PREVISAO'), idPorChave = {}; linhas.forEach(r => { if (g(r, 'chave')) idPorChave[g(r, 'chave')] = g(r, 'id'); });
   // mês único (ata, compra, repasse, convênio, termos): soma do ano em junho; refeito a cada importação, salvo se alguém editou à mão
-  const unico = {}; linhas.forEach(r => { if (g(r, 'chave') && previsaoMesUnico({ formalizacao: g(r, 'formalizacao'), base_previsao: g(r, 'base_previsao') })) unico[g(r, 'id')] = r; });
+  // 10/12/2026: parcerias saíram do mês único — o robô manda mês a mês pelo cronograma de desembolso (e o atrasado de anos anteriores em janeiro)
+  const unico = {}; linhas.forEach(r => { if (g(r, 'chave') && !PARCERIA_RE.test(String(g(r, 'formalizacao') || '')) && previsaoMesUnico({ formalizacao: g(r, 'formalizacao'), base_previsao: g(r, 'base_previsao') })) unico[g(r, 'id')] = r; });
   const somaU = {}, crono = {};
   prevs.forEach(p => { const id = idPorChave[p.chave]; if (id && unico[id]) crono[id] = (crono[id] || 0) + num(p.valor); });
   Object.keys(unico).forEach(id => {
@@ -501,9 +504,9 @@ function importarCadastro(u) {
   });
   competenciaComoTexto();
   const pvBruto = ps.getLastRow() > 1 ? ps.getRange(2, 1, ps.getLastRow() - 1, 5).getValues().filter(x => x.join('') !== '') : [];
-  const unicoPv = {}; pvBruto.forEach(x => { x[1] = compStr(x[1]); const k = x[0] + '|' + x[1], old = unicoPv[k]; if (!old || String(old[3]) === 'robô' || String(old[3]) === 'teste') unicoPv[k] = x; });   // uma linha por instrumento e mês; a editada à mão vence
+  const unicoPv = {}; pvBruto.forEach(x => { x[1] = compStr(x[1]); const k = x[0] + '|' + x[1], old = unicoPv[k]; if (!old || /^(robô|teste)/.test(String(old[3]))) unicoPv[k] = x; });   // uma linha por instrumento e mês; a editada à mão vence
   const pv = Object.keys(unicoPv).map(k => unicoPv[k]);
-  const doRobo = x => ['robô', 'teste', ''].indexOf(String(x[3])) >= 0;
+  const doRobo = x => String(x[3]) === '' || /^(robô|teste)/.test(String(x[3]));   // 'robô · anos anteriores' também é do robô
   const manual = {}; pv.forEach(x => { if (unico[x[0]] && !doRobo(x)) manual[x[0]] = 1; });
   // contratos e TED importados hoje: a previsão do robô é refeita (parcela ou vigência pode ter mudado); encerrados perdem a previsão do robô.
   // O que alguém editou à mão fica sempre.
@@ -514,8 +517,8 @@ function importarCadastro(u) {
   if (pvBruto.length) ps.getRange(2, 1, pvBruto.length, 5).clearContent();
   if (fica.length) ps.getRange(2, 1, fica.length, 5).setValues(fica);
   const ja = {}; fica.forEach(x => ja[x[0] + '|' + x[1]] = 1);
-  const novasPrev = [], add = (id, c, val) => { if (!ja[id + '|' + c] && val) { ja[id + '|' + c] = 1; novasPrev.push([id, c, val, 'robô', agora_]); } };
-  prevs.forEach(p => { const id = idPorChave[p.chave]; if (id && !unico[id]) add(id, p.competencia, num(p.valor)); });
+  const novasPrev = [], add = (id, c, val, nota) => { if (!ja[id + '|' + c] && val) { ja[id + '|' + c] = 1; novasPrev.push([id, c, val, nota ? 'robô · ' + nota : 'robô', agora_]); } };
+  prevs.forEach(p => { const id = idPorChave[p.chave]; if (id && !unico[id]) add(id, p.competencia, num(p.valor), /^anos_anteriores/.test(p.nota || '') ? 'anos anteriores' + (String(p.nota).split(':')[1] ? ' desde ' + String(p.nota).split(':')[1] : '') : ''); });
   tocados.forEach(r => {
     if (unico[g(r, 'id')]) return;
     const parcela = num(g(r, 'valor_parcela')); if (!parcela) return;
@@ -549,7 +552,7 @@ function simularLiquidacao(u) {
 
 /* =========================== API (painel) =========================== */
 
-const VERSAO = '2026-12-06 · teste · velocidade';
+const VERSAO = '2026-12-10 · teste · parcelas (atrasadas, remarcar, motivo) e parcerias pelo cronograma';
 function doGet() { return json({ ok: true, servico: 'execucao', versao: VERSAO, hora: new Date().toISOString() }); }
 
 function doPost(e) {
@@ -562,7 +565,7 @@ function doPost(e) {
     if (!u) return json({ ok: false, sessao: false, msg: 'Sessão expirada. Entre de novo.' });
     if (p.acao === 'dados') return json(dados(u));
     lock.waitLock(25000);
-    const acoes = { importar: importarCadastro, buscaTesouro: buscaTesouro, instrumento: salvarInstrumento, previsao: salvarPrevisao, demanda: registrarDemanda, receber: receberProcesso, distribuirOrc: distribuirOrcamento, distribuir: distribuir, devolver: devolverAoOrcamento, limparTeste: limparTeste, pago: informarPago, repetir: repetirProcesso, desfazer: desfazer, ddo: salvarDdo, conferir: conferir, simular: simularLiquidacao, nesInfo: infoNes, vincularNe: vincularNe, tesouro: (uu) => uu.perfil === 'ADMIN' ? Object.assign(carregarTesouro(), { preenchidos: preencherPelaNe() }, conferir(uu)) : { ok: false, msg: 'Só o coordenador.' } };
+    const acoes = { importar: importarCadastro, buscaTesouro: buscaTesouro, instrumento: salvarInstrumento, previsao: salvarPrevisao, demanda: registrarDemanda, receber: receberProcesso, distribuirOrc: distribuirOrcamento, distribuir: distribuir, devolver: devolverAoOrcamento, limparTeste: limparTeste, pago: informarPago, repetir: repetirProcesso, desfazer: desfazer, ddo: salvarDdo, conferir: conferir, simular: simularLiquidacao, nesInfo: infoNes, vincularNe: vincularNe, parcela: salvarParcela, tesouro: (uu) => uu.perfil === 'ADMIN' ? Object.assign(carregarTesouro(), { preenchidos: preencherPelaNe() }, conferir(uu)) : { ok: false, msg: 'Só o coordenador.' } };
     const f = acoes[p.acao];
     const r = f ? f(u, p) : { ok: false, msg: 'Ação desconhecida.' };
     SpreadsheetApp.flush();
@@ -573,7 +576,7 @@ function doPost(e) {
     try { lock.releaseLock(); } catch (x) {}   // 06/12/2026: solta a fila antes de montar a resposta (com 100 pessoas, ninguém espera a base dos outros)
     if (r.ok && p.devolver) {
       if (pedaco) r.parcial = { pedaco: pedaco, pagamentos: null };
-      else if (soPag) { let pg = lerTudo('PAGAMENTOS'); if (u.perfil === 'EXECUTOR') pg = pg.filter(x => igual(x.executor, u.email)); r.parcial = { pagamentos: pg, ddo: u.perfil === 'EXECUTOR' ? [] : (p.acao === 'ddo' ? lerTudo('DDO') : null) }; }
+      else if (soPag) { let pg = lerTudo('PAGAMENTOS'); if (u.perfil === 'EXECUTOR') pg = pg.filter(x => igual(x.executor, u.email)); r.parcial = { pagamentos: pg, ddo: u.perfil === 'EXECUTOR' ? [] : (p.acao === 'ddo' ? lerTudo('DDO') : null), parcelas: p.acao === 'parcela' ? lerParcelas() : null }; }
       else r.dados = dados(u);   // mexeu em instrumento/previsão/Tesouro: base inteira
     }
     return json(r);
@@ -690,7 +693,7 @@ function dados(u) {
   ANO_EXEC = Number(b.cfg.ANO) || 2027;
   return {
     ok: true, eu: u, ano: ano(), equipeOrc: equipeOrc, competencias: competenciasDoAno(), nomeUg: NOME_UG,
-    instrumentos: inst, previsao: b.previsao, pagamentos: pags, ddo: u.perfil === 'EXECUTOR' ? [] : lerTudo('DDO'),
+    instrumentos: inst, previsao: b.previsao, pagamentos: pags, parcelas: u.perfil === 'EXECUTOR' ? [] : lerParcelas(), ddo: u.perfil === 'EXECUTOR' ? [] : lerTudo('DDO'),
     tesouro: tes, totalTesouro: b.totalTesouro,
     equipe: equipe, importacao: b.cfg.ULTIMA_IMPORTACAO || '', carga: b.cfg.ULTIMA_CARGA || '', conferencia: b.cfg.ULTIMA_CONFERENCIA || '', agora: agora()
   };
@@ -699,7 +702,7 @@ function dados(u) {
 /* 06/12/2026 · Tesouro é D-1 (carga uma vez por dia). Entre uma carga e outra o painel só calcula:
    saldo livre da NE = saldo do Tesouro − demandas já comprometidas com ela (enviadas, distribuídas, informadas, a ajustar). */
 const ACOES_INST = ['instrumento', 'vincularNe', 'previsao'];   // mexem num instrumento só: a base em cache é remendada, não refeita
-const ACOES_PAG = ['demanda', 'receber', 'distribuirOrc', 'distribuir', 'devolver', 'pago', 'repetir', 'desfazer', 'ddo'];
+const ACOES_PAG = ['demanda', 'receber', 'distribuirOrc', 'distribuir', 'devolver', 'pago', 'repetir', 'desfazer', 'ddo', 'parcela'];
 const SIT_COMPROMETE = ['SALDO_OK', 'DISTRIBUIDO', 'INFORMADO', 'AJUSTAR'];
 function saldoLivreNe(ne, ug, excetoId) {
   const tes = tesouroEmCache().filter(t => String(t.ne).toUpperCase() === String(ne).toUpperCase() && String(t.ug) === String(ug)).reduce((a, t) => a + num(t.saldo), 0);
@@ -920,6 +923,29 @@ function salvarPrevisao(u, p) {
   if (mudou) Object.keys(onde).forEach(c => { const r = onde[c]; if (v[r][4] === quando) ps.getRange(r + 1, 3, 1, 3).setValues([[v[r][2], v[r][3], v[r][4]]]); });   // 06/12/2026: só as linhas alteradas (antes regravava a aba inteira)
   anexarVarios('PREVISAO', novas);
   hist(u, 'previsão ajustada', p.instrumento_id, (p.itens || []).length + ' competência(s)');
+  return { ok: true };
+}
+/* 10/12/2026 · parcela atrasada nunca some: sai da lista só com processo, remarcação ou motivo (travada).
+   Uma linha por instrumento + competência ORIGINAL do cronograma; a previsão (PREVISAO) não muda. */
+function lerParcelas() {
+  const s = sh('PARCELAS'); if (!s) return [];
+  return lerTudo('PARCELAS').map(x => { x.competencia = compStr(x.competencia); x.remarcada_para = x.remarcada_para ? compStr(x.remarcada_para) : ''; return x; });
+}
+function salvarParcela(u, p) {
+  if (!podeCadastrar(u)) return { ok: false, msg: 'Só o Orçamento ou o coordenador remarcam ou registram motivo.' };
+  if (!p.instrumento_id || !/^\d{4}-\d{2}$/.test(String(p.competencia || ''))) return { ok: false, msg: 'Parcela não identificada.' };
+  if (p.tipo === 'remarcar' && !/^\d{4}-\d{2}$/.test(String(p.para || ''))) return { ok: false, msg: 'Escolha o mês para remarcar.' };
+  if (p.tipo === 'motivo' && !p.motivo) return { ok: false, msg: 'Escolha o motivo.' };
+  let s = sh('PARCELAS');
+  if (!s) { s = SpreadsheetApp.getActive().insertSheet('PARCELAS'); s.getRange(1, 1, 1, ABAS.PARCELAS.length).setValues([ABAS.PARCELAS]).setFontWeight('bold').setBackground('#155a30').setFontColor('#ffffff'); s.setFrozenRows(1); }
+  s.getRange('B:C').setNumberFormat('@');   // competência como texto (o Sheets não vira data)
+  const v = s.getDataRange().getValues(); let r = -1;
+  for (let k = 1; k < v.length; k++) if (v[k][0] === p.instrumento_id && compStr(v[k][1]) === p.competencia) { r = k; break; }
+  const ant = r > 0 ? { remarcada_para: compStr(v[r][2]) === '' ? '' : compStr(v[r][2]), motivo: v[r][3] } : { remarcada_para: '', motivo: '' };
+  if (p.tipo === 'limpar') { if (r > 0) s.deleteRow(r + 1); hist(u, 'parcela liberada', p.instrumento_id, p.competencia + (ant.motivo ? ' · era: ' + ant.motivo : '')); return { ok: true }; }
+  const linha = [p.instrumento_id, p.competencia, p.tipo === 'remarcar' ? p.para : (ant.remarcada_para || ''), p.tipo === 'motivo' ? p.motivo : '', p.tipo === 'motivo' ? String(p.obs || '') : '', u.email, agora()];
+  if (r > 0) s.getRange(r + 1, 1, 1, linha.length).setValues([linha]); else s.appendRow(linha);
+  hist(u, p.tipo === 'remarcar' ? 'parcela remarcada' : 'parcela travada', p.instrumento_id, p.competencia + (p.tipo === 'remarcar' ? ' → ' + p.para : ' · ' + p.motivo + (p.obs ? ' · ' + p.obs : '')));
   return { ok: true };
 }
 function registrarDemanda(u, p) {

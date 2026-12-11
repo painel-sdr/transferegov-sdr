@@ -252,10 +252,12 @@ function titulo(i){ return (i.formalizacao || '') + ' ' + (i.numero || i.instrum
 /* ---------- cálculos por instrumento (contrato × ano) ---------- */
 var IX = null;
 function indexar(){
-  IX = {prev: {}, pag: {}, ddo: {}, tes: {}, comp: {}};
+  IX = {prev: {}, pag: {}, ddo: {}, tes: {}, comp: {}, parc: {}, prevNota: {}};
+  D.parcelas = D.parcelas || [];
   var cpt = function(x){ x = String(x || ''); var m = x.match(/^(\d{4})-(\d{2})/); if(m) return m[1] + '-' + m[2]; var d = new Date(x); return isNaN(d) ? x : d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2); };   // o Sheets pode ter virado a competência em data
   D.previsao.forEach(function(p){ p.competencia = cpt(p.competencia); }); D.pagamentos.forEach(function(p){ p.competencia = cpt(p.competencia); });
-  D.previsao.forEach(function(p){ (IX.prev[p.instrumento_id] = IX.prev[p.instrumento_id] || {})[p.competencia] = Math.abs(num(p.valor)); });   // previsão é despesa: valor gravado negativo conta igual
+  D.previsao.forEach(function(p){ (IX.prev[p.instrumento_id] = IX.prev[p.instrumento_id] || {})[p.competencia] = Math.abs(num(p.valor)); if(/anos anteriores/i.test(p.alterado_por || '')) (IX.prevNota[p.instrumento_id] = IX.prevNota[p.instrumento_id] || {})[p.competencia] = ((String(p.alterado_por).match(/desde (\d{4})/) || [])[1] || 'anos anteriores'); });
+  D.parcelas.forEach(function(x){ x.competencia = cpt(x.competencia); x.remarcada_para = x.remarcada_para ? cpt(x.remarcada_para) : ''; (IX.parc[x.instrumento_id] = IX.parc[x.instrumento_id] || {})[x.competencia] = x; });   // previsão é despesa: valor gravado negativo conta igual
   D.pagamentos.forEach(function(p){ (IX.pag[p.instrumento_id] = IX.pag[p.instrumento_id] || []).push(p); });
   D.ddo.forEach(function(d){ (IX.ddo[d.instrumento_id] = IX.ddo[d.instrumento_id] || []).push(d); });
   D.tesouro.forEach(function(t){ if(t.tipo !== 'RAP') t.saldo = Math.max(0, num(t.empenhado) - num(t.liquidado)); IX.tes[t.ne + '|' + t.ug] = t; });   // EXE: saldo = a liquidar (empenhado − liquidado)
@@ -366,7 +368,7 @@ function aplicarResposta(r){
     var pz = r.parcial.pedaco;
     if(pz){ D.instrumentos = D.instrumentos.filter(function(i){ return pz.ids.indexOf(i.id) < 0; }).concat(pz.instrumentos); D.tesouro = D.tesouro.concat(pz.tesouro || []);
       if(pz.previsao) D.previsao = D.previsao.filter(function(x){ return pz.ids.indexOf(x.instrumento_id) < 0; }).concat(pz.previsao); }
-    if(r.parcial.pagamentos) D.pagamentos = r.parcial.pagamentos; if(r.parcial.ddo) D.ddo = r.parcial.ddo;
+    if(r.parcial.pagamentos) D.pagamentos = r.parcial.pagamentos; if(r.parcial.ddo) D.ddo = r.parcial.ddo; if(r.parcial.parcelas) D.parcelas = r.parcial.parcelas;
     ls(K_DADOS, D); montar(); return true; }
   if(r.dados && r.dados.ok){ D = r.dados; ls(K_DADOS, r.dados); montar(); return true; }
   return false;
@@ -390,6 +392,11 @@ function otimista(o){
     case 'pago': x = pg(o.id); if(!x) return false; x.processo_pagamento = o.processo; x.valor = o.valor; x.recurso = o.recurso; x.competencia = o.competencia || x.competencia; x.obs = o.obs; x.informado_por = eu; x.informado_em = ag; x.situacao = 'INFORMADO'; return true;
     case 'desfazer': x = pg(o.id); if(!x) return false; x.informado_por = ''; x.informado_em = ''; x.situacao = 'DISTRIBUIDO'; return true;
     case 'previsao': (o.itens || []).forEach(function(it){ var v = Math.abs(num(it.valor)), r = D.previsao.filter(function(q){ return q.instrumento_id === o.instrumento_id && q.competencia === it.competencia; })[0]; if(r) r.valor = v; else D.previsao.push({instrumento_id: o.instrumento_id, competencia: it.competencia, valor: v}); }); return true;
+    case 'parcela':
+      var an = (IX.parc[o.instrumento_id] || {})[o.competencia] || {};
+      D.parcelas = (D.parcelas || []).filter(function(q){ return !(q.instrumento_id === o.instrumento_id && q.competencia === o.competencia); });
+      if(o.tipo !== 'limpar') D.parcelas.push({instrumento_id: o.instrumento_id, competencia: o.competencia, remarcada_para: o.tipo === 'remarcar' ? o.para : (an.remarcada_para || ''), motivo: o.tipo === 'motivo' ? o.motivo : '', obs: o.tipo === 'motivo' ? o.obs : '', por: eu, em: ag});
+      return true;
     case 'instrumento': if(!(o.dados && o.dados.id)) return false; x = inst(o.dados.id); if(!x.id) return false; for(var f in o.dados) if(f !== 'cnpj') x[f] = o.dados[f]; return true;
     case 'vincularNe': x = inst(o.instrumento_id); var ne = String(o.ne).toUpperCase(); if(!x.id || !IX.tes[ne + '|' + x.ug]) return false;   // NE ainda não está na tela: espera a resposta (precisa conferir CNPJ)
       if((x.nes_vinculadas || []).indexOf(ne) < 0) (x.nes_vinculadas = x.nes_vinculadas || []).push(ne); x.nes_sugeridas = (x.nes_sugeridas || []).filter(function(n){ return n !== ne; }); return true;
@@ -617,7 +624,7 @@ function exportarExcel(){
 var IL = {res: 'ativos', ug: '', ord: 'num'};
 var FI = {dep: '', form: '', sigla: '', vig: '', emp: '', rec: ''};
 var FO = {cnpj: '', contrato: '', entidade: '', instrumento: '', proposta: '', ne: '', ug: ''};
-var ORC = {aba: '', comp: '', atras: true, lim: 80, todas: false};
+var ORC = {aba: '', comp: '', atras: true, lim: 80, todas: false, af: 'todas', at: '', au: '', am: ''};
 function chefeOrc(){ return D.eu.perfil === 'ADMIN' || D.eu.perfil === 'CHEFE_ORCAMENTO'; }
 function nomeOrc(email){ var p = (D.equipeOrc || []).concat(D.equipe).filter(function(x){ return x.email === String(email || '').toLowerCase(); })[0]; return p ? p.nome : (email || '—'); }
 function filtroAtivo(){ return Object.keys(FO).some(function(k){ return String(FO[k]).trim(); }); }
@@ -638,14 +645,73 @@ function compAtual(){
   return m < cs[0] ? cs[0] : (m > cs[cs.length - 1] ? cs[cs.length - 1] : m);
 }
 function neSugerida(i, valor){ var c = calc(i); return c.nes.filter(function(t){ return num(t.saldo) >= (valor || 0.01); })[0]; }
-function previstasSemProcesso(){
-  var alvo = compAtual(), cs = D.competencias.filter(function(m){ return ORC.atras ? m <= alvo : m === alvo; }), out = [];
+/* 10/12/2026 · parcelas: uma linha por parcela prevista ainda sem processo.
+   Atrasada nunca some (fica no mês atual com "atrasada desde mm/aa"); só sai quando chega processo, é remarcada ou recebe motivo (vira travada). */
+var MOTIVOS = ['Cláusula suspensiva', 'Pendência de prestação de contas', 'Convenente inadimplente', 'Sem NE com saldo', 'Outro'];
+function parcelasAbertas(){
+  var alvo = compAtual(), out = [];
   D.instrumentos.forEach(function(i){
     if(i.situacao_cadastro === 'ENCERRADO' || !bateFO(i)) return;
     var c = calc(i), tem = {}; c.pags.forEach(function(p){ tem[p.competencia] = 1; });
-    cs.forEach(function(m){ if(c.prev[m] && !tem[m]) out.push({i: i, m: m, v: c.prev[m]}); });
+    Object.keys(c.prev).forEach(function(m){
+      if(!c.prev[m] || tem[m]) return;
+      var st = (IX.parc[i.id] || {})[m] || {}, ef = st.remarcada_para || m;
+      if(ef !== m && tem[ef]) return;
+      var nota = (IX.prevNota[i.id] || {})[m] || '';
+      out.push({i: i, m: m, ef: ef, v: c.prev[m], st: st, ant: nota ? (/^\d{4}$/.test(nota) ? nota : 'anos anteriores') : '', atras: ef < alvo, trav: !!st.motivo});
+    });
   });
-  return out.sort(function(a, b){ return a.m.localeCompare(b.m) || String(a.i.favorecido).localeCompare(String(b.i.favorecido)); });
+  return out.sort(function(a, b){ return a.ef.localeCompare(b.ef) || String(a.i.favorecido).localeCompare(String(b.i.favorecido)); });
+}
+function previstasSemProcesso(){ var alvo = compAtual(); return parcelasAbertas().filter(function(x){ return !x.trav && x.ef <= alvo; }); }
+function tagParcela(x){
+  return (x.ant ? '<span class="s neg">' + (/^\d{4}$/.test(x.ant) ? 'atrasada desde ' + x.ant + ' (anos anteriores)' : 'atrasada de anos anteriores') + '</span>' : (x.atras ? '<span class="s neg">atrasada desde ' + comp(x.ef) + '</span>' : '')) +
+    (x.st.remarcada_para ? '<span class="s">remarcada de ' + comp(x.m) + '</span>' : '');
+}
+function botoesParcela(x){
+  return '<button class="bt sec peq" type="button" data-chegou="' + esc(x.i.id) + '" data-comp="' + x.m + '">Chegou processo</button>' +
+    (cadastra() ? ' <button class="lk" type="button" data-parc-ed="rem" data-pi="' + esc(x.i.id) + '" data-pm="' + x.m + '">Remarcar</button> ' +
+      (x.trav ? '<button class="lk" type="button" data-parc-lib data-pi="' + esc(x.i.id) + '" data-pm="' + x.m + '">Liberar</button>' : '<button class="lk" type="button" data-parc-ed="mot" data-pi="' + esc(x.i.id) + '" data-pm="' + x.m + '">Motivo</button>') : '');
+}
+var PARC_ED = null;
+function linhaParcEd(x, cols){
+  if(!PARC_ED || PARC_ED.id !== x.i.id || PARC_ED.m !== x.m) return '';
+  var alvo = compAtual(), dentro;
+  if(PARC_ED.tipo === 'rem') dentro = '<b>Remarcar ' + comp(x.m) + ' para</b><select class="mini" id="parc-para">' + D.competencias.filter(function(c){ return c >= alvo && c !== x.ef; }).map(function(c){ return '<option value="' + c + '">' + comp(c) + '</option>'; }).join('') + '</select><span class="s">o cronograma original (' + comp(x.m) + ') fica guardado</span>';
+  else dentro = '<b>Motivo</b><select class="mini" id="parc-mot">' + MOTIVOS.map(function(m){ return '<option>' + esc(m) + '</option>'; }).join('') + '</select><input class="mini" id="parc-obs" style="flex:1 1 260px" placeholder="observação (ex.: suspensiva até 30/04, aguarda prestação da 2ª parcela)">';
+  return '<tr class="dev"><td colspan="' + cols + '"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;position:sticky;left:0;max-width:min(980px,calc(100vw - 300px))">' + dentro +
+    '<button class="bt sec peq" type="button" data-parc-cancelar>Cancelar</button><button class="bt peq" type="button" data-parc-salvar="' + PARC_ED.tipo + '" data-pi="' + esc(x.i.id) + '" data-pm="' + x.m + '">' + (PARC_ED.tipo === 'rem' ? 'Remarcar' : 'Registrar motivo') + '</button></div></td></tr>';
+}
+/* resumo do mês no topo do Orçamento */
+function resumoOrc(){
+  var alvo = compAtual(), ab = parcelasAbertas(), soma = function(l){ return l.reduce(function(a, x){ return a + num(x.v !== undefined ? x.v : x.valor); }, 0); };
+  var prevMes = 0; D.instrumentos.forEach(function(i){ if(i.situacao_cadastro === 'ENCERRADO' || !bateFO(i)) return; var pv = IX.prev[i.id] || {}; Object.keys(pv).forEach(function(m){ var st = (IX.parc[i.id] || {})[m]; if(((st && st.remarcada_para) || m) === alvo) prevMes += pv[m]; }); });
+  var atr = ab.filter(function(x){ return x.atras && !x.trav; }), trav = ab.filter(function(x){ return x.trav; });
+  var doMes = D.pagamentos.filter(function(p){ return p.competencia === alvo && bateFO(inst(p.instrumento_id), p); });
+  var comProc = doMes.filter(function(p){ return /^(RECEBIDO|NO_ORCAMENTO|DEVOLVIDO|REFORCO)$/.test(p.situacao); }), env = doMes.filter(function(p){ return /^(SALDO_OK|DISTRIBUIDO|INFORMADO|CONFIRMADO|AJUSTAR)$/.test(p.situacao); });
+  var k = function(r, v, s, cls){ return '<div class="kpi ' + (cls || '') + '"><span>' + r + '</span><b>' + v + '</b><small>' + s + '</small></div>'; };
+  return '<div class="kpis" style="margin-bottom:12px">' + k('Previsto em ' + comp(alvo), brlc(prevMes), 'cronograma + remarcadas') + k('Atrasadas', brlc(soma(atr)), atr.length + ' parcela(s) sem processo', atr.length ? 'neg' : '') +
+    k('Travadas', brlc(soma(trav)), trav.length + ' com motivo registrado') + k('Com processo', brlc(soma(comProc)), comProc.length + ' no orçamento (' + comp(alvo) + ')') + k('Enviadas ao financeiro', brlc(soma(env)), env.length + ' (' + comp(alvo) + ')', 'pos') + '</div>';
+}
+/* aba Atrasadas: tudo o que passou do mês sem processo + as travadas */
+function abaAtrasadas(lst){
+  var f = ORC.af || 'todas', tipos = uniq(lst.map(function(x){ return x.i.formalizacao || '—'; })), ugs = uniq(lst.map(function(x){ return String(x.i.ug); })), mots = uniq(lst.filter(function(x){ return x.trav; }).map(function(x){ return x.st.motivo; }));
+  var pode = function(x){ return !x.trav && !!neSugerida(x.i, x.v); };
+  var vis = lst.filter(function(x){
+    if(f === 'pode' && !pode(x)) return false; if(f === 'trav' && !x.trav) return false; if(f === 'ant' && !x.ant) return false;
+    if(ORC.at && (x.i.formalizacao || '—') !== ORC.at) return false; if(ORC.au && String(x.i.ug) !== ORC.au) return false; if(ORC.am && x.st.motivo !== ORC.am) return false; return true; });
+  var n = function(fn){ return lst.filter(fn).length; };
+  var chip = function(id, rot, q){ return '<button type="button" class="chip' + (f === id ? ' on' : '') + '" data-atr-f="' + id + '">' + rot + ' <small>' + q + '</small></button>'; };
+  var sel = function(id, rot, lista, v){ return '<label>' + rot + '<select class="mini" id="' + id + '"><option value="">Todos</option>' + lista.map(function(o){ return '<option' + (o === v ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('') + '</select></label>'; };
+  var mostra = vis.slice(0, ORC.lim);
+  return '<div class="card rolar"><h3>Atrasadas <small>' + vis.length + ' · ' + brl(vis.reduce(function(a, x){ return a + x.v; }, 0)) + '</small></h3>' +
+    '<div class="abas" style="margin:0 0 8px">' + chip('todas', 'Todas', lst.length) + chip('pode', 'Pode pagar', n(pode)) + chip('trav', 'Travadas', n(function(x){ return x.trav; })) + chip('ant', 'De anos anteriores', n(function(x){ return x.ant; })) + '</div>' +
+    '<div class="filtros" style="margin-bottom:10px">' + sel('atr-tipo', 'Tipo', tipos, ORC.at) + sel('atr-ug', 'UG', ugs, ORC.au) + sel('atr-mot', 'Motivo', mots, ORC.am) + '</div>' +
+    (mostra.length ? '<table><tr><th>Despesa</th><th>UG</th><th>Tipo</th><th>Competência</th><th class="n">Previsto</th><th>NE com saldo</th><th>Situação</th><th></th></tr>' + mostra.map(function(x){ var t = neSugerida(x.i, x.v);
+      var sit = x.trav ? '<b style="color:#b3261e">Travada</b><span class="s">' + esc(x.st.motivo) + (x.st.obs ? ' · ' + esc(x.st.obs) : '') + '</span><span class="s">' + esc(nomeDe(x.st.por)) + ' · ' + dt(x.st.em).slice(0, 10) + '</span>' : (t ? '<b style="color:var(--verde2)">Pode pagar</b>' : '<b>Sem NE com saldo</b><span class="s">ver Falta empenhar</span>');
+      return '<tr><td>' + linhaInst(x.i) + '<span class="s">Raiz ' + esc(x.i.processo_raiz) + '</span></td><td>' + esc(x.i.ug) + '</td><td>' + esc(x.i.formalizacao || '—') + '</td><td>' + comp(x.ef) + tagParcela(x) + '</td><td class="n">' + brl(x.v) + '</td><td>' + (t ? esc(t.ne) + '<span class="s">' + brl(t.saldo) + '</span>' : '<span class="neg">—</span>') + '</td><td>' + sit + '</td><td>' + botoesParcela(x) + '</td></tr>' + linhaParcEd(x, 8); }).join('') + '</table>' +
+      (vis.length > mostra.length ? '<div class="acoes" style="justify-content:center"><button class="bt sec" type="button" data-orc-mais>Mostrar mais (' + (vis.length - mostra.length) + ')</button></div>' : '')
+      : '<div class="vazio">Nenhuma parcela atrasada' + (f !== 'todas' || ORC.at || ORC.au || ORC.am ? ' com esses filtros' : '') + '.</div>') + '</div>';
 }
 function pagsOrc(re, meus){
   return D.pagamentos.filter(function(p){ if(!re.test(p.situacao)) return false; if(meus && !(ORC.todas && chefeOrc()) && String(p.analista || '').toLowerCase() !== D.eu.email) return false; return bateFO(inst(p.instrumento_id), p); })
@@ -657,24 +723,25 @@ function telaOrcamento(){
   var dist = chefe ? pagsOrc(/^(RECEBIDO|NO_ORCAMENTO)$/) : [];
   var falta = faltaEmpenhar();
   var mesa = pagsOrc(/^(NO_ORCAMENTO|DEVOLVIDO)$/, true).sort(function(a, b){ return (a.situacao === 'DEVOLVIDO' ? 0 : 1) - (b.situacao === 'DEVOLVIDO' ? 0 : 1); }), refo = pagsOrc(/^REFORCO$/, !chefe), env = pagsOrc(/^(SALDO_OK|DISTRIBUIDO)$/, !chefe);
-  var abas = (chefe ? [['prev', 'Previstas sem processo', prevs.length], ['dist', 'A distribuir no orçamento', dist.filter(function(p){ return p.situacao === 'RECEBIDO'; }).length]] : []).concat([['mesa', chefe && ORC.todas ? 'Com os analistas' : 'Na minha mesa', mesa.length], ['refo', 'Reforço de NE', refo.length], ['env', 'Enviadas ao financeiro', env.length], ['falta', 'Falta empenhar', falta.length]]);
+  var atrs = parcelasAbertas().filter(function(x){ return x.atras || x.trav; });
+  var abas = (chefe ? [['prev', 'Previstas sem processo', prevs.length], ['atr', 'Atrasadas', atrs.length], ['dist', 'A distribuir no orçamento', dist.filter(function(p){ return p.situacao === 'RECEBIDO'; }).length]] : [['atr', 'Atrasadas', atrs.length]]).concat([['mesa', chefe && ORC.todas ? 'Com os analistas' : 'Na minha mesa', mesa.length], ['refo', 'Reforço de NE', refo.length], ['env', 'Enviadas ao financeiro', env.length], ['falta', 'Falta empenhar', falta.length]]);
   if(!ORC.aba || !abas.some(function(a){ return a[0] === ORC.aba; })) ORC.aba = chefe ? 'prev' : 'mesa';
   var campo = function(k, rot, ph){ return '<label>' + rot + '<input class="mini" data-fo="' + k + '" value="' + esc(FO[k]) + '" placeholder="' + ph + '" autocomplete="off"></label>'; };
   var form = '';
   if(ABERTO && ABERTO.nova) form = formNovaDemanda();
   else if(ABERTO && ABERTO.chegou) form = formChegou(inst(ABERTO.chegou), ABERTO.comp);
   else if(ABERTO && ABERTO.inst) form = formDemanda(inst(ABERTO.inst), ABERTO.pag ? D.pagamentos.filter(function(p){ return p.id === ABERTO.pag; })[0] : null);
-  var corpo = {prev: abaPrevistas, dist: abaDistOrc, mesa: abaMesa, refo: abaMesa, env: abaEnviadas, falta: abaFalta}[ORC.aba]({prev: prevs, dist: dist, mesa: mesa, refo: refo, env: env, falta: falta}[ORC.aba]);
+  var corpo = {prev: abaPrevistas, atr: abaAtrasadas, dist: abaDistOrc, mesa: abaMesa, refo: abaMesa, env: abaEnviadas, falta: abaFalta}[ORC.aba]({prev: prevs, atr: atrs, dist: dist, mesa: mesa, refo: refo, env: env, falta: falta}[ORC.aba]);
   return cab('Orçamento', chefe ? 'O processo chega pelo SEI: registre a chegada e distribua ao analista. O analista escolhe a NE, confirma o saldo e envia ao financeiro (ou pede reforço).' : 'Processos que o responsável do orçamento distribuiu para você: escolha a NE, confirme o saldo e envie ao financeiro, ou peça reforço.', chefe ? '<button class="bt" type="button" data-nova-dem>+ Nova demanda</button>' : '') +
     '<div class="card"><h3>Buscar</h3><div class="filtro-orc">' + campo('cnpj', 'CNPJ', '00.000.000/0001-00') + campo('contrato', 'Contrato', '12/2025') + campo('entidade', 'Entidade / favorecido', 'nome') + campo('instrumento', 'Instrumento', '945123/2025') + campo('proposta', 'Proposta', '012345/2025') + campo('ne', 'Nota de empenho', '2027NE000123') +
     '<label>UG<select class="mini" data-fo="ug">' + opts(LISTAS.ug, FO.ug, 'Todas') + '</select></label></div>' + (filtroAtivo() ? '<div class="acoes" style="margin-top:8px"><button class="lk" type="button" data-fo-limpar>Limpar busca</button></div>' : '') + '</div>' +
-    form +
+    form + resumoOrc() +
     '<div class="abas">' + abas.map(function(a){ return '<button type="button" class="chip' + (ORC.aba === a[0] ? ' on' : '') + '" data-orc-aba="' + a[0] + '">' + a[1] + ' <small>' + a[2] + '</small></button>'; }).join('') +
     (chefe ? '<label class="chk"><input type="checkbox" id="orc-todas"' + (ORC.todas ? ' checked' : '') + '> Ver de todos os analistas</label>' : '') + '</div>' + corpo;
 }
 function abaPrevistas(lst){
   var alvo = compAtual();
-  var topo = '<div class="filtros" style="margin-bottom:10px"><label>Competência<select class="mini" id="orc-comp">' + D.competencias.map(function(m){ return '<option value="' + m + '"' + (m === alvo ? ' selected' : '') + '>' + comp(m) + '</option>'; }).join('') + '</select></label><label class="chk" style="margin:0 0 8px"><input type="checkbox" id="orc-atras"' + (ORC.atras ? ' checked' : '') + '> Incluir meses anteriores sem processo</label></div>';
+  var topo = '<div class="filtros" style="margin-bottom:10px"><label>Competência<select class="mini" id="orc-comp">' + D.competencias.map(function(m){ return '<option value="' + m + '"' + (m === alvo ? ' selected' : '') + '>' + comp(m) + '</option>'; }).join('') + '</select></label><span class="s" style="align-self:center">As atrasadas ficam aqui até chegar processo, remarcar ou registrar motivo.</span></div>';
   var avulsos = '';
   if(filtroAtivo()){
     var achados = D.instrumentos.filter(function(i){ return bateFO(i); }).slice(0, 12);
@@ -682,9 +749,9 @@ function abaPrevistas(lst){
   }
   var mostra = lst.slice(0, ORC.lim);
   return avulsos + '<div class="card rolar"><h3>Previstas sem processo <small>' + lst.length + ' · ' + brl(lst.reduce(function(a, x){ return a + x.v; }, 0)) + '</small></h3>' + topo +
-    (mostra.length ? '<table><tr><th>Despesa</th><th>UG</th><th>Comp.</th><th class="n">Previsto</th><th>NE com saldo</th><th></th></tr>' + mostra.map(function(x){ var t = neSugerida(x.i, x.v); return '<tr><td>' + linhaInst(x.i) + '<span class="s">Raiz ' + esc(x.i.processo_raiz) + '</span></td><td>' + esc(x.i.ug) + '</td><td>' + comp(x.m) + (x.m < alvo ? '<span class="s neg">atrasado</span>' : '') + '</td><td class="n">' + brl(x.v) + '</td><td>' + (t ? esc(t.ne) + '<span class="s">' + brl(t.saldo) + '</span>' : '<span class="neg">Sem NE com saldo</span>') + '</td><td><button class="bt sec peq" type="button" data-chegou="' + esc(x.i.id) + '" data-comp="' + x.m + '">Chegou processo</button></td></tr>'; }).join('') + '</table>' +
+    (mostra.length ? '<table><tr><th>Despesa</th><th>UG</th><th>Comp.</th><th class="n">Previsto</th><th>NE com saldo</th><th></th></tr>' + mostra.map(function(x){ var t = neSugerida(x.i, x.v); return '<tr><td>' + linhaInst(x.i) + '<span class="s">Raiz ' + esc(x.i.processo_raiz) + '</span></td><td>' + esc(x.i.ug) + '</td><td>' + comp(x.ef) + tagParcela(x) + '</td><td class="n">' + brl(x.v) + '</td><td>' + (t ? esc(t.ne) + '<span class="s">' + brl(t.saldo) + '</span>' : '<span class="neg">Sem NE com saldo</span>') + '</td><td>' + botoesParcela(x) + '</td></tr>' + linhaParcEd(x, 6); }).join('') + '</table>' +
       (lst.length > mostra.length ? '<div class="acoes" style="justify-content:center"><button class="bt sec" type="button" data-orc-mais>Mostrar mais (' + (lst.length - mostra.length) + ')</button></div>' : '')
-      : '<div class="vazio">Nenhuma despesa prevista sem processo ' + (ORC.atras ? 'até ' : 'em ') + comp(alvo) + (filtroAtivo() ? ' com essa busca' : '') + '.</div>') + '</div>';
+      : '<div class="vazio">Nenhuma despesa prevista sem processo até ' + comp(alvo) + (filtroAtivo() ? ' com essa busca' : '') + '.</div>') + '</div>';
 }
 /* Falta empenhar: o que falta pagar no ano é maior que o saldo das NEs (EXE + RAP) ligadas ao instrumento */
 function faltaEmpenhar(){
@@ -932,6 +999,16 @@ $('tela').addEventListener('click', function(e){
   if((x = t.closest('[data-rever]'))){ var p = D.pagamentos.filter(function(q){ return q.id === x.dataset.rever; })[0]; ABERTO = {inst: p.instrumento_id, pag: p.id}; desenhar(); document.querySelector('form[data-demanda]').scrollIntoView({behavior: 'smooth'}); return; }
   if(t.closest('[data-fechar-dem]')){ ABERTO = null; desenhar(); return; }
   if((x = t.closest('[data-limpar-teste]'))){ if(x.dataset.ok !== '1'){ x.dataset.ok = '1'; x.textContent = 'Confirmar: apagar teste'; return aviso('Clique de novo para apagar T1–T4, as NEs de teste e tudo ligado a eles. O histórico fica.'); } x.disabled = true; acao({acao: 'limparTeste'}, function(r){ return r.msg; }); return; }
+  if((x = t.closest('[data-parc-ed]'))){ PARC_ED = {id: x.dataset.pi, m: x.dataset.pm, tipo: x.dataset.parcEd}; desenhar(); return; }
+  if(t.closest('[data-parc-cancelar]')){ PARC_ED = null; desenhar(); return; }
+  if((x = t.closest('[data-atr-f]'))){ ORC.af = x.dataset.atrF; desenhar(); return; }
+  if((x = t.closest('[data-parc-lib]'))){ x.disabled = true; acao({acao: 'parcela', tipo: 'limpar', instrumento_id: x.dataset.pi, competencia: x.dataset.pm}, 'Parcela liberada: volta para Previstas.'); return; }
+  if((x = t.closest('[data-parc-salvar]'))){
+    var op = {acao: 'parcela', tipo: x.dataset.parcSalvar === 'rem' ? 'remarcar' : 'motivo', instrumento_id: x.dataset.pi, competencia: x.dataset.pm};
+    if(op.tipo === 'remarcar'){ op.para = ($('parc-para') || {}).value; if(!op.para) return aviso('Escolha o mês.', true); }
+    else { op.motivo = ($('parc-mot') || {}).value; op.obs = (($('parc-obs') || {}).value || '').trim(); if(op.motivo === 'Outro' && op.obs.length < 5) return aviso('Em "Outro", escreva a observação.', true); }
+    x.disabled = true; PARC_ED = null; acao(op, op.tipo === 'remarcar' ? 'Parcela remarcada para ' + comp(op.para) + '.' : 'Motivo registrado: a parcela foi para Atrasadas › Travadas.'); return;
+  }
   if((x = t.closest('[data-devolver]'))){ DEV = x.dataset.devolver; desenhar(); var mi = $('dev-motivo'); if(mi) mi.focus(); return; }
   if(t.closest('[data-dev-cancelar]')){ DEV = null; desenhar(); return; }
   if((x = t.closest('[data-dev-confirmar]'))){ var mot = ($('dev-motivo') || {}).value || ''; if(mot.trim().length < 5) return aviso('Escreva o motivo da devolução.', true); x.disabled = true; DEV = null; acao({acao: 'devolver', id: x.dataset.devConfirmar, motivo: mot.trim()}, 'Devolvido ao orçamento.'); return; }
@@ -1007,7 +1084,9 @@ $('tela').addEventListener('change', function(e){
   if(t.id === 'il-ord'){ IL.ord = t.value; desenhar(); }
   if(t.tagName === 'SELECT' && t.dataset.fi){ FI[t.dataset.fi] = t.value; F.lim = 60; desenhar(); }
   if(t.id === 'orc-todas'){ ORC.todas = t.checked; desenhar(); }
-  if(t.id === 'orc-atras'){ ORC.atras = t.checked; desenhar(); }
+  if(t.id === 'atr-tipo'){ ORC.at = t.value; desenhar(); }
+  if(t.id === 'atr-ug'){ ORC.au = t.value; desenhar(); }
+  if(t.id === 'atr-mot'){ ORC.am = t.value; desenhar(); }
   if(t.id === 'orc-comp'){ ORC.comp = t.value; desenhar(); }
   if(t.tagName === 'SELECT' && t.dataset.fo){ FO[t.dataset.fo] = t.value; desenhar(); }
   if(t.closest('form[data-demanda]') && t.name === 'competencia'){ var fm = t.closest('form'), c = calc(inst(fm.dataset.demanda)); if(c.prev[t.value]) fm.valor.value = v2(c.prev[t.value]); }

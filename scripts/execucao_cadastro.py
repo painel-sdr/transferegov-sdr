@@ -180,11 +180,14 @@ def dep_por_po(chave_instrumento):
 def parcerias(saida, prev):
     inst = [r for r in ler('painel_instrumentos.csv') if r.get('ug_emitente') in UGS and 'EM EXECU' in (r.get('situacao') or '').upper().replace('Ç', 'C')]   # todas em execução, como no Painel SDR (as já 100% desembolsadas ficam sem previsão)
     ids = {r['nr_instrumento'] for r in inst}
-    crono, futuro = {}, {}
+    crono, futuro, passado = {}, {}, {}
     for r in ler('cronograma_desembolso.csv'):
         if r.get('TIPO_RESP_CRONO_DESEMBOLSO') != 'Concedente' or r.get('NR_CONVENIO') not in ids:
             continue
         comp = f'{int(r["ANO_CRONO_DESEMBOLSO"]):04d}-{int(r["MES_CRONO_DESEMBOLSO"]):02d}'
+        if comp < INI:   # parcelas de anos anteriores: para dizer desde quando está atrasada
+            k = passado.setdefault(r['NR_CONVENIO'], {})
+            k[comp] = k.get(comp, 0) + num(r.get('VALOR_PARCELA_CRONO_DESEMBOLSO'))
         if comp > FIM:   # parcela programada para depois do exercício: não entra na previsão do ano
             futuro[r['NR_CONVENIO']] = futuro.get(r['NR_CONVENIO'], 0) + num(r.get('VALOR_PARCELA_CRONO_DESEMBOLSO'))
         if INI <= comp <= FIM:
@@ -206,11 +209,29 @@ def parcerias(saida, prev):
                       'processo_raiz': processo(r.get('nr_processo')), 'favorecido': r.get('proponente', ''), 'cnpj': cnpj(x.get('CNPJ', '')),
                       'modalidade': (r.get('modalidade') or '').title(), 'objeto': (r.get('objeto') or '').strip(),
                       'vigencia_ini': iso(x.get('Data Início de Vigência Conv.', '')), 'vigencia_fim': iso(r.get('fim_vigencia')),
-                      'valor_global': num(r.get('valor_global')), 'valor_parcela': 0, 'base_previsao': 'a desembolsar até o fim do ano (Transferegov), em julho; depois de julho, em dezembro',
+                      'valor_global': num(r.get('valor_global')), 'valor_parcela': 0, 'base_previsao': 'cronograma de desembolso do concedente (Transferegov), mês a mês; parcela atrasada de anos anteriores na 1ª competência (DEZ do ano anterior)',
                       'nes': ','.join(sorted({n.strip().upper() for n in re.split(r'[,;\s]+', r.get('notas_empenho') or '') if n.strip()})),
                       'uf': uf, 'regiao': REGIAO.get(uf, ''), 'acao': acao, 'a_desembolsar': round(num(r.get('valor_a_desembolsar')), 2), 'a_desembolsar_futuro': round(futuro.get(nr, 0), 2)})
-        for comp, v in sorted(crono.get(nr, {}).items()):
-            prev.append({'chave': 'TGV' + nr, 'competencia': comp, 'valor': round(v, 2)})
+        # 10/12/2026 · mês a mês pelo cronograma do concedente. O que o cronograma prevê no período mas já foi desembolsado
+        # sai dos primeiros meses; o que falta desembolsar de parcelas de anos anteriores entra na 1ª competência do exercício ("anos anteriores").
+        devido = max(0.0, num(r.get('valor_a_desembolsar')) - futuro.get(nr, 0))
+        meses = dict(crono.get(nr, {}))
+        sobra = sum(meses.values()) - devido
+        for comp in sorted(meses):
+            if sobra <= 0.004: break
+            tira = min(sobra, meses[comp]); meses[comp] -= tira; sobra -= tira
+        resto = devido - sum(meses.values())
+        nota = ''
+        if resto > 0.01:   # parcela de anos anteriores ainda não desembolsada: entra na 1ª competência do exercício (DEZ do ano anterior), somada ao que já houver nela
+            meses[INI] = meses.get(INI, 0) + resto
+            falta, desde = resto, ''
+            for comp in sorted(passado.get(nr, {}), reverse=True):   # as últimas parcelas são as que faltam: desde quando
+                desde = comp[:4]; falta -= passado[nr][comp]
+                if falta <= 0.01: break
+            nota = 'anos_anteriores' + (':' + desde if desde else '')
+        for comp, v in sorted(meses.items()):
+            if v > 0.004:
+                prev.append({'chave': 'TGV' + nr, 'competencia': comp, 'valor': round(v, 2), 'nota': nota if comp == INI else ''})
         n += 1
     print(f'  parcerias: {n} em execução ({sum(1 for r in inst if num(r.get("valor_a_desembolsar")) > 0)} com saldo a desembolsar; {len(crono)} com parcela no cronograma entre {INI} e {FIM})')
 
@@ -260,7 +281,7 @@ def main():
     with open(os.path.join(PASTA, 'execucao_instrumentos.csv'), 'w', encoding='utf-8', newline='') as fh:
         w = csv.DictWriter(fh, fieldnames=COLS, extrasaction='ignore'); w.writeheader(); w.writerows(inst)
     with open(os.path.join(PASTA, 'execucao_previsao.csv'), 'w', encoding='utf-8', newline='') as fh:
-        w = csv.DictWriter(fh, fieldnames=['chave', 'competencia', 'valor']); w.writeheader(); w.writerows(prev)
+        w = csv.DictWriter(fh, fieldnames=['chave', 'competencia', 'valor', 'nota'], extrasaction='ignore'); w.writeheader(); w.writerows(prev)
     print(f'  gravado: {len(inst)} instrumentos, {len(prev)} linhas de previsão')
 
 
