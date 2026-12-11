@@ -170,8 +170,13 @@ function ficha(o){
   const alerta = o.fase==='Em execução' && o.dias!==null && o.dias<=90 && o.ar>1 ? 'Vence em até 90 dias com valor a repassar' : o.fase==='Em execução' && o.dias!==null && o.dias<=90 ? 'Vence em até 90 dias' : o.fase==='Vigência vencida' ? 'Vigência vencida' : o.op>1 ? 'Orçamento pendente de descentralização' : '';
   // cronograma × repassado (acumulado)
   const hoje = new Date(), ym = hoje.getFullYear()*12 + hoje.getMonth()+1;
+  // 11/12/2026: o que passa do valor firmado atual (depois de supressão) é parcela SUPRIMIDA, não atrasada
+  const lim = o.ajValor < 0 || (o.fir > 0 && o.cro.reduce((a, c) => a + c[2], 0) > o.fir + 1) ? o.fir : Infinity;
   let acP = 0; const cro = o.cro.map(c => { acP += c[2]; const cob = Math.min(c[2], Math.max(0, o.pf - (acP - c[2]))), venc = (+c[0])*12 + c[1] <= ym;
-    return [c, cob, cob >= c[2]-1 ? ['✓ repassada','#2e8a57'] : venc ? ['faltam '+fm(c[2]-cob)+(cob?' (parcial)':'')+' · atrasada','#b7860b'] : [cob ? 'parcial · faltam '+fm(c[2]-cob) : 'a vencer','#6b7a86']]; });
+    const sup = Math.min(c[2] - cob, Math.max(0, acP - Math.max(lim, o.pf))), falta = c[2] - cob - sup;
+    if (sup > 1 && falta <= 1) return [c, cob, [cob ? 'parcial · ' + fm(sup) + ' suprimido' : 'suprimida (supressão do termo)','#7b8790']];
+    const txtSup = sup > 1 ? ' · ' + fm(sup) + ' suprimido' : '';
+    return [c, cob, cob >= c[2]-1 ? ['✓ repassada','#2e8a57'] : venc ? ['faltam '+fm(falta)+(cob?' (parcial)':'')+txtSup+' · atrasada','#b7860b'] : [(cob ? 'parcial · faltam '+fm(falta) : 'a vencer')+txtSup,'#6b7a86']]; });
   const nca = o.nca && o.nca.length ? o.nca : [];
   return `<div class="fi"><div class="fcab" style="--fc:${COR_F[o.fase]||'#1f4e79'}">
    <small>Termo de Execução Descentralizada · ${o.er==='Recebido'?'recebido pela':'enviado pela'} UG ${esc(o.er==='Recebido'?o.ugr:o.ugd)}</small>
