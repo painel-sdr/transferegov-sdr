@@ -83,24 +83,27 @@ function atualizarRelatorio() {
 
     // ---------- aba Empenhos ----------
     const E = d.empenhos || [];
-    if (eUltAnt >= 5) se.getRange(5, 1, eUltAnt - 4, 11).clearContent();
+    if (eUltAnt >= 5) se.getRange(5, 1, eUltAnt - 4, 12).clearContent();
+    // coluna L: saldo a liquidar do SIAFI (CONRAZÃO) quando for mais novo que o Tesouro; o Saldo (J) usa ele quando houver
+    se.getRange(4, 12).setValue(d.siafi ? 'A liquidar SIAFI (' + d.siafi + ')' : 'A liquidar SIAFI').setFontWeight('bold').setBackground('#1f5f43').setFontColor('#ffffff').setWrap(true);
     const ultE = 4 + Math.max(E.length, 1);
     const saldoNe = {};
     if (E.length) {
       const linE = E.map((e, i) => {
         const rr = 5 + i;
-        saldoNe[e.ne] = e.emp - e.canc - e.pago;
+        const sf = e.siafi !== undefined && e.siafi !== null;
+        saldoNe[e.ne] = sf ? e.siafi : e.emp - e.canc - e.pago;
         return [e.ctr, e.fav, e.ne, e.ano, e.nat, e.acao, e.emp, e.canc, e.pago,
-                '=G' + rr + '-H' + rr + '-I' + rr,
-                '=IF(J' + rr + '<=0.004,"Zerada",IF(I' + rr + '=0,"Sem pagamento em ' + d.ano + '","Com saldo"))'];
+                '=IF(L' + rr + '<>"",L' + rr + ',G' + rr + '-H' + rr + '-I' + rr + ')',
+                '=IF(J' + rr + '<=0.004,"Zerada",IF(I' + rr + '=0,"Sem pagamento em ' + d.ano + '","Com saldo"))', sf ? e.siafi : ''];
       });
-      se.getRange(5, 1, linE.length, 11).setValues(loc_(linE));
-      se.getRange(5, 7, linE.length, 4).setNumberFormat(BRL);
-      se.getRange(5, 1, linE.length, 11).setBorder(true, true, true, true, true, true, '#d5ddd8', SpreadsheetApp.BorderStyle.SOLID);
+      se.getRange(5, 1, linE.length, 12).setValues(loc_(linE));
+      se.getRange(5, 7, linE.length, 4).setNumberFormat(BRL); se.getRange(5, 12, linE.length, 1).setNumberFormat(BRL);
+      se.getRange(5, 1, linE.length, 12).setBorder(true, true, true, true, true, true, '#d5ddd8', SpreadsheetApp.BorderStyle.SOLID);
       se.getRange(5, 10, linE.length, 1).setFontWeight('bold');
     }
     if (se.getFilter()) se.getFilter().remove();
-    se.getRange(4, 1, ultE - 3, 11).createFilter();
+    se.getRange(4, 1, ultE - 3, 12).createFilter();
 
     // ---------- aba Contratos ----------
     const C = d.contratos, porN = {}; C.forEach(c => porN[c.n] = c);
@@ -182,7 +185,7 @@ function atualizarRelatorio() {
      ['=SUBTOTAL(9,Y' + PRI + ':Y' + ULT + ')', 9], ['=SUBTOTAL(9,AA' + PRI + ':AA' + ULT + ')', 11],
      ['=SUBTOTAL(9,AB' + PRI + ':AB' + ULT + ')', 13], ['=SUBTOTAL(9,AC' + PRI + ':AC' + ULT + ')', 15]]
       .forEach(([f, col]) => sh.getRange(5, col).setValue(loc_([[f]])[0][0]).setNumberFormat(BRL));
-    sh.getRange(2, 1).setValue('Dados do Tesouro Gerencial de ' + (d.tesouro || '-') + ' · Contratos.gov.br · lista da Base Contratos (Controle CEPLAC) · '
+    sh.getRange(2, 1).setValue('Dados do Tesouro Gerencial de ' + (d.tesouro || '-') + (d.siafi ? ' · saldo a liquidar do SIAFI de ' + d.siafi : '') + ' · Contratos.gov.br · lista da Base Contratos (Controle CEPLAC) · '
       + 'atualizado em ' + agora + '. Linha com fornecedor em amarelo = incluída pela equipe (o script não mexe). Mês a pagar digitado fica até chegar o pagamento.');
 
     // cores (refaz as regras com o tamanho novo)

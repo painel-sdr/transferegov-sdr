@@ -276,7 +276,30 @@ def main():
                               acum=round(num(pc.get('Pago total')), 2), novo=bool(b.get('novo'))))
     contratos.sort(key=lambda c: (c['sit'] != 'ATIVO', c['tipo'], c['n']))
 
-    out = dict(gerado=AGORA.strftime('%d/%m/%Y %H:%M'), tesouro=CNE.get('gerado', ''), ano=ANO,
+    # 11/12/2026: saldo a liquidar do SIAFI (CONRAZÃO, conta 622920101) enviado pela equipe. Vale só enquanto for mais novo
+    # que o relatório do Tesouro (o Tesouro é D-1); quando chega um Tesouro mais novo, volta a valer o cálculo do Tesouro.
+    siafi_data = ''
+    try:
+        sf = json.load(open(os.path.join(AQUI, '..', 'config', 'ceplac_siafi_aliquidar.json'), encoding='utf-8'))
+        dt_ = lambda t: datetime.strptime(t[:16], '%d/%m/%Y %H:%M') if t else datetime.min
+        if sf.get('ug') == UG and dt_(sf.get('data', '')) >= dt_(CNE.get('gerado', '')):
+            siafi_data = sf['data']
+            ja = set()
+            for e in empenhos:
+                if e['ne'] in sf['saldos'] and e['ne'].startswith(str(ANO)): e['siafi'] = sf['saldos'][e['ne']]; ja.add(e['ne'])
+            # NE que o SIAFI já mostra e o Tesouro (D-1) ainda não: entra com o saldo do SIAFI
+            for ne_, v in sorted(sf['saldos'].items()):
+                if ne_ in ja or not ne_.startswith(str(ANO)) or abs(v) < 0.005: continue
+                c_ = equipe.get(ne_) or ''
+                if not c_:
+                    i_ = dono_robo(ne_) if ne_ in NE else None
+                    c_ = num_por_id.get(i_) if i_ else ''
+                empenhos.append(dict(ctr=c_ or 'sem contrato', fav=(sf.get('favorecidos') or {}).get(ne_, ''), ne=ne_, ano=str(ANO), nat='', acao='',
+                                     emp=round(v, 2), canc=0.0, pago=0.0, siafi=v))
+    except Exception as e_:
+        print('sem saldo do SIAFI:', e_)
+
+    out = dict(gerado=AGORA.strftime('%d/%m/%Y %H:%M'), tesouro=CNE.get('gerado', ''), siafi=siafi_data, ano=ANO,
                contratos=contratos, empenhos=empenhos, rap_mes=novo_rap)
     os.makedirs(os.path.join(SAIDA, 'ceplac'), exist_ok=True)
     json.dump(out, open(os.path.join(SAIDA, 'ceplac', 'relatorio_contratos.json'), 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
