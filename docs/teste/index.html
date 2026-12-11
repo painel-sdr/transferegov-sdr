@@ -4791,7 +4791,9 @@ async function abrirFichaCtrApi(id, origem){
   const y = origem ? origem.getBoundingClientRect().top + window.scrollY : window.scrollY;
   el.style.marginTop = Math.max(12, y - 140) + 'px'; el.innerHTML = '<div class="f-corpo"><p>Carregando a ficha…</p></div>';
   fundo.hidden = false; document.body.classList.add('ficha-aberta'); ajustarFundoFicha();
-  await Promise.allSettled(['exe','rap'].map(dados)); try{ await dados('base'); }catch(e){}
+  // 10/12/2026: as bases antigas EXE/RAP (planilhas do Google, pesadas) levavam ~1 min e travavam a ficha.
+  // Agora a ficha abre com o Contratos.gov.br + Tesouro do painel e as bases antigas carregam por trás (só para o crédito da célula).
+  const pAntigas = Promise.allSettled(['exe','rap'].map(dados)).then(() => dados('base').catch(() => {}));
   await carregarApiCtr();
   const o = API_CTR && API_CTR.lista.find(x => String(x.id) === String(id));
   if(!o){ el.innerHTML = '<div class="f-corpo"><p class="estado erro">Contrato não encontrado na base do Contratos.gov.br.</p></div>'; return; }
@@ -4799,11 +4801,18 @@ async function abrirFichaCtrApi(id, origem){
   FICHA_TES = null;
   if(temTesPai() && o.nes.length){ el.innerHTML = '<div class="f-corpo"><p>Lendo as notas de empenho no Tesouro do painel…</p></div>';
     try{ const r = await parent.__tesNEsHist(o.nes); if(r && (r.exe.linhas.length || r.rap.linhas.length)) FICHA_TES = {id:o.id, ...r}; }catch(e){} }
+  if(!FICHA_TES){ el.innerHTML = '<div class="f-corpo"><p>Lendo as abas EXE/RAP do Tesouro…</p></div>'; await pAntigas; }   // sem o Tesouro do painel: precisa das bases antigas
   _ctrSdrExe = null;
   FICHA_API = o; FICHA_C = o.num; FICHA_ESC = 'AMBOS'; FICHA_MES = 0;
   el.innerHTML = fichaHTML(o.num, 'AMBOS', 0);
+  el.dataset.ctrapi = String(o.id);
   ajustarFundoFicha();
   const bt = el.querySelector('[data-fechaficha]'); if(bt) bt.focus({preventScroll:true});
+  // quando as bases antigas chegarem, completa o crédito disponível (se a ficha ainda é a mesma e no mesmo mês)
+  pAntigas.then(() => {
+    if(fundo.hidden || el.dataset.ctrapi !== String(o.id) || FICHA_API !== o || FICHA_MES !== 0 || FICHA_ESC !== 'AMBOS') return;
+    const sc = el.scrollTop; el.innerHTML = fichaHTML(o.num, 'AMBOS', 0); el.scrollTop = sc;
+  });
 }
 
 // ficha única do contrato (Base Contratos e Contratos SDR): as linhas do Tesouro são do contrato pelo nº (coluna CONTRATO)
