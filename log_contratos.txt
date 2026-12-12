@@ -1,0 +1,7 @@
+Contratos.gov.br: falhou (a API devolveu só 0 contratos para as 5 UGs (fora do ar ou endereço mudou)); mantendo os arquivos anteriores
+Dados Abertos do Compras: 167 contratos lidos em 12/12/2026 16:42 · 0 alterado(s) · 0 novo(s) (vigência e valor; empenhos, faturas e aditivos seguem da última leitura boa)
+  Base Contratos: 64 contratos · UGs citadas: 130010, 130122, 130126, 130128, 151889
+  na Base, entre os das 5 UGs: 0
+Contratos.gov.br: 0 contratos (0 das unidades, pela Base Contratos)
+Contratos.gov.br: falhou (a API devolveu só 0 contratos para as 5 UGs (fora do ar ou endereço mudou)); mantendo os arquivos anteriores
+PNCP: 5228 contratos do MAPA lidos · 0 achado(s) contrato por contrato · 85 com edital ligado

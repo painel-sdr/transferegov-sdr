@@ -1,0 +1,132 @@
+{
+ "gerado_em": "12/12/2026 16:47",
+ "bases": {
+  "transferegov": {
+   "nome": "Transferegov · dados abertos",
+   "tipo": "robô",
+   "hash": "a339141eaa653724e0fa8456c4cbc8aa2d9d94d7a0f6d9020ec0306941235688",
+   "linhas": 1004254,
+   "ok": true,
+   "conferido": "12/12/2026 16:47",
+   "atualizado": "12/12/2026 09:22",
+   "carga": "12/12/2026 06:31:30"
+  },
+  "obras": {
+   "nome": "Obrasgov · obras e medições",
+   "tipo": "robô",
+   "hash": "1fa79dac369ac71856b24db9f580b8d009fee5198801dfb3de5d9eaf7c582ec8",
+   "linhas": 3559,
+   "ok": true,
+   "conferido": "12/12/2026 16:47",
+   "atualizado": "12/12/2026 09:22"
+  },
+  "contratos": {
+   "nome": "Contratos.gov.br · API",
+   "tipo": "robô",
+   "hash": "2ca6d23f4907f7bfd8d589ff9d554ea43bfc708f27bcf8026566c068ee656af8",
+   "linhas": 8644,
+   "ok": true,
+   "conferido": "12/12/2026 16:47",
+   "atualizado": "11/12/2026 09:30"
+  },
+  "ted_api": {
+   "nome": "TED · API do Transferegov",
+   "tipo": "robô",
+   "hash": "b4a1a9a56fc16c852efa37488c25479140149f9be2fce4d0d7ecbd0871bd9556",
+   "linhas": 204,
+   "ok": true,
+   "conferido": "12/12/2026 16:47",
+   "atualizado": "12/12/2026 13:16"
+  },
+  "ted_tesouro": {
+   "nome": "TED · Tesouro Gerencial (NC, PF, NE, OB)",
+   "tipo": "robô",
+   "hash": "337612b4e685233d4c4eabc85e97b810b9b67b44379b3e94261957a4bd273223",
+   "linhas": 5386,
+   "ok": true,
+   "conferido": "12/12/2026 16:47",
+   "atualizado": "12/12/2026 09:22"
+  },
+  "orcamento": {
+   "nome": "Orçamento · BASE ORÇAMENTO SDR (Tesouro Gerencial)",
+   "tipo": "robô",
+   "hash": "a8126e7da70612c98e9d7c24eb648b28f112857de384ff6ab9181996e62fcd1d",
+   "linhas": 783,
+   "ok": true,
+   "conferido": "12/12/2026 16:47",
+   "atualizado": "12/12/2026 06:28"
+  },
+  "emendas": {
+   "nome": "Emendas · SIOP",
+   "tipo": "robô",
+   "hash": "a68da06bc79827b5363788a9cceddb4afc404e3cb40bfdfc7dec69a900641336",
+   "linhas": 0,
+   "ok": true,
+   "conferido": "12/12/2026 16:47",
+   "atualizado": "12/12/2026 09:22"
+  },
+  "pl_base": {
+   "nome": "Base Contratos (CEPLAC)",
+   "tipo": "planilha",
+   "hash": "cff73f48668644ae79a43fc3d6141ca54208bc3782b9194e596638811449a21c",
+   "linhas": 66,
+   "ok": true,
+   "conferido": "12/12/2026 16:47",
+   "atualizado": "12/12/2026 13:16"
+  },
+  "pl_despesas": {
+   "nome": "Novas despesas previstas",
+   "tipo": "planilha",
+   "hash": "1344a9ad8765a434aea72bf950e308599dfc7cf63c12f8ce806773aecf43ec69",
+   "linhas": 86,
+   "ok": true,
+   "conferido": "12/12/2026 16:47",
+   "atualizado": "26/11/2026 13:33"
+  },
+  "pl_siop": {
+   "nome": "SIOP SDR (departamentos e PLOA)",
+   "tipo": "planilha",
+   "hash": "cb75e2c4b77afaba3368d36187adc3873dc3e492f0903bd6474236fd09e65196",
+   "linhas": 66,
+   "ok": true,
+   "conferido": "12/12/2026 16:47",
+   "atualizado": "07/11/2026 07:01"
+  },
+  "pl_parc": {
+   "nome": "BASE GERAL Convênio e Termo",
+   "tipo": "planilha",
+   "hash": "8570b1f2d93685dab2d171e8f809220a7e08382f006c65f49bfd26630b95a454",
+   "linhas": 32040,
+   "ok": true,
+   "conferido": "12/12/2026 16:47",
+   "atualizado": "03/11/2026 08:15"
+  },
+  "pl_prop": {
+   "nome": "BASE PROPOSTAS",
+   "tipo": "planilha",
+   "hash": "884206af74f17a91a1115abf91f34acde5a5eabfb32f52d4972c8989f41eabdd",
+   "linhas": 105,
+   "ok": true,
+   "conferido": "12/12/2026 16:47",
+   "atualizado": "26/11/2026 09:30"
+  },
+  "pl_conv": {
+   "nome": "BASE CONV. E TERMO (420013)",
+   "tipo": "planilha",
+   "hash": "8563d349d67d0bdcdf9153ef142f63cf67fa9f6f2c3caf4717d67626320d5ee0",
+   "linhas": 993,
+   "ok": true,
+   "conferido": "12/12/2026 16:47",
+   "atualizado": "12/12/2026 09:22"
+  },
+  "pl_ted": {
+   "nome": "TED equipe (vigentes, dispensa, prestação de contas, aprovados)",
+   "tipo": "planilha",
+   "hash": "4e81773ad1d7fdc94419fcb11a883b5d0e12ad2f20a7f691fb871ef401da22e9",
+   "linhas": 162,
+   "ok": true,
+   "conferido": "12/12/2026 16:47",
+   "atualizado": "12/12/2026 13:16"
+  }
+ }
+}
