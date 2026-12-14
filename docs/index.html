@@ -9549,7 +9549,7 @@ function somar(lista, visao){
   } else if(visao==='exerap'){
     const e = somar(lista.filter(d => d.origem==='EXE'), 'exe'), r = somar(lista.filter(d => d.origem==='RAP'), 'rap');
     Object.assign(t, {eEmp:e.emp, eLiq:e.liq, ePago:e.pago, eApg:e.emp-e.pago, rIns:r.ins, rCanc:r.canc, rBase:r.base, rLiq:r.npLiq, rPago:r.pago, rSaldo:r.apagar, r:r,
-      base:e.emp + r.base, canc:r.canc, liq:e.liq + r.npLiq, pago:e.pago + r.pago, saldo:(e.emp-e.pago) + r.apagar});
+      base:e.emp + r.base, canc:r.canc, liq:e.liq + (r.insP - r.ppCan) + r.npLiq,   /* RAP liquidado = processado (já liquidado na inscrição) + não processado liquidado */ pago:e.pago + r.pago, saldo:(e.emp-e.pago) + r.apagar});
     t.total = t.ePago + t.rPago + t.eApg + t.rSaldo;
   } else {
     t.ins = t.ppIns + t.ppRei + t.npIns + t.npRei;            // inscrito + reinscrito (processados e não processados)
