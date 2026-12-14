@@ -480,6 +480,9 @@ body{background:#e9efe9 !important;background-image:none !important}
 #v-painel .limpar{background:#1f6b3a;border-color:#1f6b3a;color:#fff}
 #v-painel .limpar:hover{background:#155a30}
 #v-painel .toggle-filtros{color:#155a30}
+.forn-filtro{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 10px;padding:10px 12px;border:1px solid var(--linha);border-radius:10px;background:#f6f8f7}
+.forn-filtro>label{font-size:12.5px;font-weight:700;color:#3a4a55}.forn-filtro .ms{min-width:280px;flex:0 1 420px}
+.forn-filtro small{color:#6b7a72;font-size:11.5px}.forn-limpar{border:1px solid var(--linha);background:#fff;border-radius:8px;padding:4px 10px;cursor:pointer;font-size:12px}
 </style>
 </head>
 <body><div id="faixaTeste" style="position:fixed;z-index:99999;top:0;left:50%;transform:translateX(-50%);background:#f2c230;color:#3a2c00;font:700 12px/1 system-ui,Segoe UI,Arial;padding:6px 14px;border-radius:0 0 10px 10px;box-shadow:0 2px 8px rgba(0,0,0,.2);pointer-events:none">🧪 PAINEL DE TESTE · as mudanças aqui não afetam o painel oficial</div>
@@ -9562,9 +9565,11 @@ function abrirMS(box){
   fecharMS(box);
   const f = FILTROS.find(x => x.k===box.dataset.ms); if(!f) return;
   const pop = box.querySelector('.ms-pop');
-  const ops = opcoesVivas(f);
-  pop.innerHTML = `<input type="search" class="ms-busca" placeholder="Buscar…" aria-label="Buscar em ${esc(f.rot)}">
-    <div class="ms-lista" role="listbox" aria-multiselectable="true">${ops.map(([v,t,n]) => `<label class="${n===0 && !estaSel(f.k,v) ? 'zero' : ''}" data-txt="${esc(norm(t))}"><input type="checkbox" value="${esc(v)}" ${estaSel(f.k,v)?'checked':''}><span>${esc(t)}</span><em>${n.toLocaleString('pt-BR')}</em></label>`).join('') || '<p class="ms-vazio">Sem opções</p>'}</div>
+  let ops = opcoesVivas(f), pagoFav = {};
+  if(f.k==='fav'){ BASE().forEach(d => { if(passa(d, 'fav')) pagoFav[d.fav] = (pagoFav[d.fav]||0) + (('emp' in d) ? (d.pago||0) : (d.ppPag||0)+(d.npPag||0)); });
+    ops = ops.slice().sort((a,b) => (estaSel('fav',b[0]) - estaSel('fav',a[0])) || ((pagoFav[b[0]]||0) - (pagoFav[a[0]]||0))); }
+  pop.innerHTML = `<input type="search" class="ms-busca" placeholder="${f.k==='fav' ? 'Nome ou CNPJ…' : 'Buscar…'}" aria-label="Buscar em ${esc(f.rot)}">
+    <div class="ms-lista" role="listbox" aria-multiselectable="true">${ops.map(([v,t,n]) => `<label class="${n===0 && !estaSel(f.k,v) ? 'zero' : ''}" data-txt="${esc(norm(t))}"><input type="checkbox" value="${esc(v)}" ${estaSel(f.k,v)?'checked':''}><span>${esc(t)}</span><em${f.k==='fav' ? ` title="pago ${fmtBRL(pagoFav[v]||0)}"` : ''}>${f.k==='fav' ? 'R$ '+fmtC(pagoFav[v]||0) : n.toLocaleString('pt-BR')}</em></label>`).join('') || '<p class="ms-vazio">Sem opções</p>'}</div>
     <div class="ms-acoes"><button type="button" data-msacao="visiveis">Marcar visíveis</button><button type="button" data-msacao="limpar">Limpar</button><button type="button" data-msacao="ok">OK</button></div>`;
   pop.hidden = false; pop.classList.remove('acima','dir'); box.querySelector('.ms-btn').setAttribute('aria-expanded','true');
   const r = pop.getBoundingClientRect(), btn = box.getBoundingClientRect();
@@ -10226,19 +10231,41 @@ const SERIES = {
   exerap: { mes: [{k:'ePago',rot:'EXE pago',cor:'var(--c-pago)'},{k:'rPago',rot:'RAP pago',cor:'#e07b12'},{k:'pago',rot:'Total pago',cor:'var(--c-aliq)'}],
          acum:[{k:'ePago',rot:'EXE pago',cor:'var(--c-pago)'},{k:'rPago',rot:'RAP pago',cor:'#e07b12'},{k:'pago',rot:'Total pago',cor:'var(--c-aliq)'}] }
 };
+// filtro de fornecedor/PI no mensal: o resumo mensal não tem favorecido, então soma as notas de empenho de cada mês
+const mensalPorNota = () => FILTROS_SEM_MENSAL.some(k => selDe(k).length);
+let _mensalCarregando = null;
+function linhasMensais(meses){
+  const bases = BASES_DA_TELA[VISAO], por = new Map(meses.map(m => [m, []]));
+  if(!mensalPorNota()){
+    bases.flatMap(v => DADOS[v].agg).filter(passaMensal).forEach(d => { const l = por.get(d.mes); if(l) l.push(d); });
+    return {por, falta: 0};
+  }
+  const falta = [];
+  bases.forEach(v => meses.forEach(m => { const L = DADOS[v].det[String(m)]; if(!L){ falta.push([v, String(m)]); return; } por.get(m).push(...L.filter(d => passa(d))); }));
+  if(falta.length && !_mensalCarregando){
+    _mensalCarregando = Promise.all(falta.map(([v,m]) => garantirDetalhe(v, m).catch(() => {})))
+      .then(() => { _mensalCarregando = null; atualizar(); });
+  }
+  return {por, falta: falta.length};
+}
+function rotFavSel(){
+  const s = selDe('fav'); if(!s.length) return '';
+  const f = FILTROS.find(x => x.k==='fav');
+  return s.length===1 ? rotuloValor(f, s[0]) : s.length+' fornecedores';
+}
 function serieMensal(){
   const ser = SERIES[VISAO][MODO_MENSAL];
   const todos = BASES_DA_TELA[VISAO].flatMap(v => DADOS[v].agg);
-  const agg = todos.filter(passaMensal);
   const meses = [...new Set(todos.map(d => d.mes))].filter(Boolean).sort((a,b) => a-b);
-  const porMes = new Map(meses.map(m => [m, []]));
-  agg.forEach(d => { const l = porMes.get(d.mes); if(l) l.push(d); });
+  const {por: porMes, falta} = linhasMensais(meses);
+  if(falta) return {ser, dados: [], carregando: falta};
   const acum = meses.map(m => { const t = somar(porMes.get(m), VISAO); const o = {m}; [...SERIES[VISAO].mes, ...SERIES[VISAO].acum].forEach(s => o[s.k] = t[s.k]); return o; });
   if(MODO_MENSAL==='acum') return {dados: acum, ser};
   return {ser, dados: acum.map((t,i) => { const o = {m:t.m}; ser.forEach(s => o[s.k] = t[s.k] - (i ? acum[i-1][s.k] : 0)); return o; })};
 }
 function graficoMensal(){
-  const {dados, ser} = serieMensal();
+  const {dados, ser, carregando} = serieMensal();
+  if(carregando) return `<section class="card bloco mensal"><h3>Evolução mensal · ${CFG[VISAO].nome} · ${esc(rotFavSel() || 'filtro selecionado')}</h3><p class="dica">Carregando as notas de empenho de todos os meses para montar o gráfico do fornecedor…</p></section>`;
   if(!dados.length) return '';
   const cw = (document.getElementById('conteudo')||{}).clientWidth || 960;
   const W = Math.max(340, Math.min(1200, cw - 40)), H = W < 600 ? 220 : 250, mL = 56, mR = 6, mT = 14, mB = 30;
@@ -10268,14 +10295,14 @@ function graficoMensal(){
        + `<text x="${mL+i*larg+larg/2}" y="${H-mB+18}" text-anchor="middle" font-size="11.5" font-weight="${sel?700:500}" fill="var(--tinta)" pointer-events="none">${MESES[(d.m%100)-1]}</text>`;
   });
   const linhas = dados.map(d => `<tr class="${String(d.m)===SEL.mes?'sel':''}"><td>${rotMes(d.m)}</td>${ser.map(s => `<td class="num">${fmt2(d[s.k])}</td>`).join('')}</tr>`).join('');
-  const semMensal = FILTROS_SEM_MENSAL.filter(k => selDe(k).length).map(k => FILTROS.find(f => f.k===k).rot);
+  const semMensal = [];   // com favorecido ou PI, o gráfico soma as notas de empenho de cada mês: todos os filtros valem
   const explic = VISAO==='exe'
     ? (MODO_MENSAL==='acum' ? 'Saldo acumulado até cada mês.' : 'Movimento de cada mês = saldo do mês − saldo do mês anterior.')
     : VISAO==='rap'
     ? (MODO_MENSAL==='acum' ? 'Liquidado, pago e cancelado acumulados no ano.' : 'Valor de cada mês isolado (Liquidado · Pago · Cancelado), já descontado o acumulado dos meses anteriores.')
     : (MODO_MENSAL==='acum' ? 'Pagamentos acumulados no ano: EXE, RAP e total.' : 'Valor pago em cada mês: EXE, RAP e total.');
   return `<section class="card bloco mensal">
-    <div class="tabela-topo"><div><h3>Evolução mensal · ${CFG[VISAO].nome}</h3><p class="dica" style="margin:0">${explic} Clique no mês para mudar a posição do painel.</p></div>
+    <div class="tabela-topo"><div><h3>Evolução mensal · ${CFG[VISAO].nome}${rotFavSel() ? ' · '+esc(rotFavSel()) : ''}</h3><p class="dica" style="margin:0">${explic} Clique no mês para mudar a posição do painel.</p></div>
       <div class="seg-btn" role="group" aria-label="Modo do gráfico"><button data-modo="mes" class="${MODO_MENSAL==='mes'?'on':''}">No mês</button><button data-modo="acum" class="${MODO_MENSAL==='acum'?'on':''}">Acumulado</button></div></div>
     ${semMensal.length ? `<p class="aviso-dot" style="margin:6px 0 0">O gráfico mensal não considera o filtro de ${semMensal.join(' e ')} (o resumo mensal não é aberto por esses campos). Os demais filtros valem.</p>` : ''}
     <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Evolução mensal">${g}</svg>
@@ -10687,9 +10714,9 @@ document.addEventListener('click', e => {
   if(e.target.closest('[data-pxogir]')){ document.getElementById('pxOg')?.scrollIntoView({behavior:'smooth', block:'center'}); }
 });
 function pxSerie(){
-  const todos = BASES_DA_TELA[VISAO].flatMap(v => DADOS[v].agg), agg = todos.filter(passaMensal);
+  const todos = BASES_DA_TELA[VISAO].flatMap(v => DADOS[v].agg);
   const meses = [...new Set(todos.map(d => d.mes))].filter(Boolean).sort((a,b) => a-b).filter(m => !SEL.mes || +m <= +SEL.mes);
-  const por = new Map(meses.map(m => [m, []])); agg.forEach(d => { const l = por.get(d.mes); if(l) l.push(d); });
+  const {por, falta} = linhasMensais(meses); if(falta) return [];
   return meses.map(m => Object.assign({m}, somar(por.get(m), VISAO)));
 }
 function pxSpark(s, cor){
@@ -10789,7 +10816,10 @@ function pxTopo(V, t, lista, g, sem, cards, OPS, at, vis){
   // mês de destaque (maior movimento no mês) e leitura rápida
   let dTxt = '';
   if(n){ const mov = ser.map((x,i) => [x.m, (x[dest.k]||0) - (i ? (ser[i-1][dest.k]||0) : 0)]), top = mov.slice().sort((a,b) => b[1] - a[1])[0];
-    if(top && top[1] > 0.004) dTxt = `<span class="t">Mês de destaque</span><span class="l"><b>${rotMes(top[0])} · R$ ${fmtC(top[1])} ${dest.rot}</b> · o maior do ano. Clique num mês do gráfico para mudar a posição do painel.</span>`; }
+    const fv = rotFavSel(), ultS = ser[n-1] || {};
+    const totF = fv ? ` · <b>${esc(fv)}</b> no ano: <b title="${fmtBRL(ultS[dest.k]||0)}">R$ ${fmtC(ultS[dest.k]||0)}</b> ${dest.rot}${V==='exerap' ? ' (EXE '+fmtC(ultS.ePago||0)+' · RAP '+fmtC(ultS.rPago||0)+')' : ''}` : '';
+    if(top && top[1] > 0.004) dTxt = `<span class="t">Mês de destaque</span><span class="l"><b>${rotMes(top[0])} · R$ ${fmtC(top[1])} ${dest.rot}</b> · o maior do ano${totF}. Clique num mês do gráfico para mudar a posição do painel.</span>`;
+    else if(fv) dTxt = `<span class="t">Mês de destaque</span><span class="l"><b>${esc(fv)}</b>: sem pagamento no ano até ${rotMes(SEL.mes)}.</span>`; }
   const leit = vis.leitura && at[0] !== 'mensal' ? `<div class="px-dest" style="background:#f6f8f7"><span class="l">${vis.leitura}</span></div>` : '';
   return `<div class="px-k">${kp}</div><div id="pxSitAqui"></div>
     ${blocoAssociacao(lista)}
@@ -10847,7 +10877,9 @@ function ppfPagina(lista, t, rotAcao, g, sem){
   // explorar por (uma visão de cada vez)
   const L = CFG[V].legenda, B = (id, tit, dica, k, rot, lim) => { const gr = g(k, rot); return {html: blocoBullets(id, tit, dica, k==='fav' ? gr.filter(x => x.k) : gr, k, lim), leitura: ppfLeitura(gr, nomeTot)}; };
   const mens = () => { const {dados} = serieMensal(), k = V==='exe' ? 'pago' : 'pago', top = dados.slice().sort((a,b) => b[k]-a[k])[0], tot = dados.reduce((s,d) => s+(d[k]||0), 0);
-    return {html: graficoMensal(), leitura: top ? `• ${rotMes(top.m)} foi o mês com mais pagamento: <b>R$ ${fmtC(top[k])}</b>${MODO_MENSAL==='mes' && tot ? ' ('+pct(top[k], tot)+' do período)' : ''}.<br>• Clique num mês para mudar a posição do painel.<br>• Use "No mês" ou "Acumulado".` : ''}; };
+    const fF = FILTROS.find(x => x.k==='fav'), rF = rotuloMS(fF), nF = selDe('fav').length;
+    const caixa = `<div class="forn-filtro"><label>Fornecedor</label><div class="ms ${nF?'ativo':''}" data-ms="fav"><button type="button" class="ms-btn" aria-haspopup="listbox" aria-expanded="false" title="${esc(rF)}"><span>${esc(nF ? rF : 'Todos · digite nome ou CNPJ')}</span><i>▾</i></button><div class="ms-pop" hidden></div></div>${nF ? '<button type="button" class="forn-limpar" data-fornlimpar>limpar</button>' : ''}<small>o gráfico, a tabela e as outras visões mostram só os fornecedores escolhidos</small></div>`;
+    return {html: caixa + graficoMensal(), leitura: top ? `• ${rotMes(top.m)} foi o mês com mais pagamento: <b>R$ ${fmtC(top[k])}</b>${MODO_MENSAL==='mes' && tot ? ' ('+pct(top[k], tot)+' do período)' : ''}.<br>• Clique num mês para mudar a posição do painel.<br>• Use "No mês" ou "Acumulado".` : ''}; };
   const OPS = {
     exe: [['mensal','Evolução mensal',mens],['acao','Ação',() => B('acao','Por ação','Clique numa linha para filtrar o painel.','acao',rotAc,12)],['orig','Origem do recurso',() => B('orig','Origem do recurso','Própria = as 5 UGs da SDR · Setorial 130101 = dotação ainda na setorial · Compartilhada = outra UG do MAPA (provisão) · Destaque enviado = outro órgão (TED) · TED recebido = crédito de outro órgão.','orig',d => d.orig,5)],
       ['ug','UG executora',() => B('ug','Por UG executora','Unidades que receberam o crédito.','ug',rotUG,10)],['rp','Resultado primário',() => B('rp','Por resultado primário','Resultado Primário Lei, do Tesouro Gerencial.','rp',d => d.rpN,8)],
@@ -10953,6 +10985,7 @@ function atualizar(){
   { const sb = document.getElementById('sitBloco'), ph = document.getElementById('pxSitAqui'); if(sb && ph) ph.replaceWith(sb); sitLigar();
     if(window.__pxSitIr){ window.__pxSitIr = 0; if(sb) setTimeout(() => sb.scrollIntoView({behavior:'smooth', block:'start'}), 150); } }
   c.querySelectorAll('[data-ppfexp]').forEach(b => b.onclick = () => { PPF.exp[VISAO] = b.dataset.ppfexp; atualizar(); });
+  c.querySelectorAll('[data-fornlimpar]').forEach(b => b.onclick = () => definirSel('fav', []));
   c.querySelectorAll('[data-ppftab]').forEach(b => b.onclick = () => ppfAbrirTab(+b.dataset.ppftab));
   ppfLigarBusca();
 }
