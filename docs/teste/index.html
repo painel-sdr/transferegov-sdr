@@ -483,6 +483,8 @@ body{background:#e9efe9 !important;background-image:none !important}
 .forn-filtro{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 10px;padding:10px 12px;border:1px solid var(--linha);border-radius:10px;background:#f6f8f7}
 .forn-filtro>label{font-size:12.5px;font-weight:700;color:#3a4a55}.forn-filtro .ms{min-width:280px;flex:0 1 420px}
 .forn-filtro small{color:#6b7a72;font-size:11.5px}.forn-limpar{border:1px solid var(--linha);background:#fff;border-radius:8px;padding:4px 10px;cursor:pointer;font-size:12px}
+.tab-filtros{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;margin:0 0 10px;padding:10px 12px;border:1px solid var(--linha);border-radius:10px;background:#f6f8f7}
+.tab-filtros .filtro{display:flex;flex-direction:column;gap:3px;min-width:180px;flex:1 1 200px;max-width:320px}.tab-filtros .filtro>label{font-size:12px;font-weight:700;color:#3a4a55}
 </style>
 </head>
 <body><div id="faixaTeste" style="position:fixed;z-index:99999;top:0;left:50%;transform:translateX(-50%);background:#f2c230;color:#3a2c00;font:700 12px/1 system-ui,Segoe UI,Arial;padding:6px 14px;border-radius:0 0 10px 10px;box-shadow:0 2px 8px rgba(0,0,0,.2);pointer-events:none">🧪 PAINEL DE TESTE · as mudanças aqui não afetam o painel oficial</div>
@@ -9476,6 +9478,7 @@ const FILTROS = [
   {k:'ug',   rot:'UG Executora', txt:d=>d.ug+' – '+d.ugN},
   {k:'gnd',  rot:'Grupo de Despesa', txt:d=>d.gnd+' – '+d.gndN},
   {k:'el',   rot:'Elemento de Despesa', txt:d=>d.el+' – '+d.elN},
+  {k:'nd',   rot:'Natureza de despesa (ND)', txt:d=>d.nd ? d.nd+(d.elN ? ' – '+d.elN : '') : '(sem ND)'},
   {k:'pi',   rot:'PI', txt:d=>d.pi ? d.pi+' – '+d.piN : '(sem PI)'},
   {k:'fonte',rot:'Fonte', txt:d=>d.fonte+' – '+d.fonteN},
   {k:'fav',  rot:'Favorecido', txt:d=>d.fav ? d.favN+' ('+d.fav+')' : '(sem favorecido)'},
@@ -9496,7 +9499,7 @@ function sitCont(d){
 // valores de um filtro numa linha: lista (filtro de várias situações) ou o valor único
 const valsF = (f, d) => f.multi ? f.vals(d) : [String(d[f.k])];
 const txtF = (f, d, v) => f.multi ? f.txt(v) : f.txt(d);
-const FILTROS_SEM_MENSAL = ['pi','fav'];      // o resumo mensal não é aberto por PI nem por favorecido
+const FILTROS_SEM_MENSAL = ['pi','fav','nd'];      // o resumo mensal não é aberto por PI nem por favorecido
 const SEL = {};
 let ULTIMO_MES = 0;
 const selDe = k => Array.isArray(SEL[k]) ? SEL[k] : [];
@@ -10962,6 +10965,9 @@ function atualizar(){
     <section class="card bloco">
       <div class="tabela-topo"><h3>${tituloTab}</h3>
         <div class="acoes"><input type="search" id="busca" data-bm-in="ne" placeholder="Buscar NE, favorecido, processo… (vários: separe por ; ou cole do Excel)" title="Vários termos: separe por ; ou , ou cole uma coluna do Excel · use + para exigir os dois (ex.: BA + 2026)" value="${esc(BUSCA)}"><button class="btn" id="bCSV">Extração em Excel</button><button class="btn" id="bPDF" style="background:#8f2d22">Extração em PDF</button></div></div>
+      <div class="tab-filtros">${[['ug','UG'],['fav','Fornecedor'],['acao','Ação'],['nd','ND']].map(([k,r]) => { const f = FILTROS.find(x => x.k===k), n = selDe(k).length, rr = rotuloMS(f);
+        return `<div class="filtro"><label>${r}</label><div class="ms ${n?'ativo':''}" data-ms="${k}"><button type="button" class="ms-btn" aria-haspopup="listbox" aria-expanded="false" title="${esc(rr)}"><span>${esc(rr)}</span><i>▾</i></button><div class="ms-pop" hidden></div></div></div>`; }).join('')}
+        ${['ug','fav','acao','nd'].some(k => selDe(k).length) ? '<button type="button" class="forn-limpar" data-tablimpar>limpar</button>' : ''}</div>
       <div class="ppf-tot" id="tabFx"></div><div data-bm="ne"></div>
       <div class="tabela-wrap" id="tabWrap"></div>
       <div class="tabela-info" id="tabInfo"></div>
@@ -10986,6 +10992,7 @@ function atualizar(){
     if(window.__pxSitIr){ window.__pxSitIr = 0; if(sb) setTimeout(() => sb.scrollIntoView({behavior:'smooth', block:'start'}), 150); } }
   c.querySelectorAll('[data-ppfexp]').forEach(b => b.onclick = () => { PPF.exp[VISAO] = b.dataset.ppfexp; atualizar(); });
   c.querySelectorAll('[data-fornlimpar]').forEach(b => b.onclick = () => definirSel('fav', []));
+  c.querySelectorAll('[data-tablimpar]').forEach(b => b.onclick = () => { ['ug','acao','nd'].forEach(k => { SEL[k] = []; }); definirSel('fav', []); });
   c.querySelectorAll('[data-ppftab]').forEach(b => b.onclick = () => ppfAbrirTab(+b.dataset.ppftab));
   ppfLigarBusca();
 }
