@@ -2678,12 +2678,11 @@ async function orcamentoDoTesouro(S){
   const ag = new Map();
   rows.forEach(r => { if(r.length < H.length) return;
     const acao = pad(g(r,'acao')), po = pad(g(r,'po')); if(!(acao in ORC_ESCOPO) || (ORC_ESCOPO[acao] && !ORC_ESCOPO[acao].includes(po))) return;
-    // 15/12/2026 · ação 2000: o PO 000H (Operação dos serviços administrativos da SDR) é todo da SDR — entra inteiro,
-    // inclusive o que foi descentralizado para a DA, superintendências etc. (ex.: deslocamento pago pela SFA).
-    // O PO 000K é da Secretaria Executiva (todo o MAPA): só entra o que as UGs da SDR executaram e o que elas
-    // descentralizaram para outras unidades (universidades, Embrapa, IPHAN…). A dotação do 000K passa a ser o crédito
-    // que as UGs da SDR receberam (provisão); a dotação do PO inteiro fica na 130101 e não é só nossa.
-    const ug_ = g(r,'ug'), e2000 = acao === '2000' && po === '000K', nossa = ORC_UG_SDR.has(ug_);
+    // 15/12/2026 · ação 2000 (POs 000H e 000K): só entra o que tem ligação com as nossas UGs —
+    // o que elas executaram e o que elas descentralizaram/transferiram para outras unidades (provisão ou destaque).
+    // O que a setorial (130101) mandou direto para a DA, superintendências etc., sem passar por nós, não aparece.
+    // A dotação passa a ser o crédito que as nossas UGs receberam; a do PO inteiro fica na 130101 e é de todo o MAPA.
+    const ug_ = g(r,'ug'), e2000 = acao === '2000', nossa = ORC_UG_SDR.has(ug_);
     if(e2000 && !nossa && /^130/.test(ug_)) return;   // 130xxx = UGs do próprio MAPA (DA, SFAs, INMET…); Embrapa (135xxx) entra pelo destaque
     const dep2000 = DEP_UG[g(r,'ug')] || (acao==='2000' && po==='000K' && g(r,'ug')==='130010' ? 'CEPLAC' : '');   // a parte da 000K executada pela CEPLAC
     const k = [acao, po, g(r,'ptres'), g(r,'gnd'), g(r,'rp'), dep2000].join('|');
@@ -2695,7 +2694,7 @@ async function orcamentoDoTesouro(S){
   const vistoPloa = new Set(), out = [];
   ag.forEach(o => { const kAP = o.acao+'|'+o.po;
     o.depto = o.depFixo || DEP_ACAO_PO[kAP] || depAP.get(kAP) || ORC_DEP_FIXO[kAP] || ORC_DEP_FIXO[o.acao] || depA.get(o.acao) || '(sem departamento)';
-    o.ploa = kAP === '2000|000K' || vistoPloa.has(kAP) ? 0 : (ploa.get(kAP)||0); vistoPloa.add(kAP);   // PLOA do 000K é do PO inteiro (MAPA)
+    o.ploa = o.acao === '2000' || vistoPloa.has(kAP) ? 0 : (ploa.get(kAP)||0); vistoPloa.add(kAP);   // PLOA da 2000 é do PO inteiro (MAPA)
     o.disp = o.atual - o.bloq; o.aEmp = o.disp - o.emp; out.push(o); });
   if(!out.length) throw new Error('a base do Tesouro veio sem linhas no escopo');
   S.siopOrig = S.linhas; S.linhas = out; S.fonteTG = true;
@@ -11642,6 +11641,16 @@ async function alCarregar(tela){
     const e = (EM.emendas||[]).find(x => String(x.emenda).slice(4) === cod && x.ano === ANO) || (EM.emendas||[]).find(x => String(x.emenda).slice(4) === cod); if(!e) return null;
     const ben = (EM.linhas||[]).filter(b => b.emenda === e.emenda); return {emenda: e.emenda+' · '+e.autor+(e.partido ? ' ('+e.partido+')' : ''), benef: ben.map(b => b.entidade+(b.uf ? '/'+b.uf : '')+(b.indicado ? ' '+fmtBRL(b.indicado) : '')).join(' | ')}; };
   const UG_SDR = {'130010':'CEPLAC', '130141':'SDR · CGPI', '130255':'SDR · PROMAQ', '135098':'SDR · CGPI (repasse)', '420013':'SDR · 420013'};
+  // 15/12/2026 · empenhado acima do crédito que a UG tem (dotação própria + provisão/destaque recebidos − provisão/destaque enviados), por ação/PO/PTRES/GND
+  try{ const t = await w.__tgGet(RAW_DADOS+'orcamento/orcamento.csv'), R = (typeof parseCSV === 'function' ? parseCSV : w.parseCSV)(t), H = R.shift(), ix = {}; H.forEach((h,i) => ix[h.trim()] = i);
+    const g = (r,k) => (r[ix[k]]||'').trim(), n = (r,k) => parseFloat(g(r,k)) || 0, M = new Map();
+    R.forEach(r => { if(r.length < H.length || !UG_SDR[g(r,'ug')]) return; const k = [g(r,'ug'), g(r,'acao'), g(r,'po'), g(r,'ptres'), g(r,'gnd')].join('|');
+      const o = M.get(k) || M.set(k, {ug: g(r,'ug')+' · '+UG_SDR[g(r,'ug')], acao: g(r,'acao'), po: g(r,'po'), ptres: g(r,'ptres'), gnd: g(r,'gnd'), cred:0, emp:0}).get(k);
+      o.cred += n(r,'atu') + n(r,'provRec') + n(r,'destRec') - n(r,'provConc') - n(r,'destConc'); o.emp += n(r,'emp'); });
+    const acima = [...M.values()].filter(o => o.emp - o.cred > 0.01).map(o => Object.assign(o, {valor: o.emp - o.cred, info: 'empenhado acima do crédito da UG nesta linha (Tesouro)'}));
+    A('exe', 'r', 'empacima', 'Empenhado acima do crédito', 'Conferir no SIAFI as NEs da UG neste PTRES/GND: crédito que entrou por outro caminho, empenho anulado ainda não refletido ou erro de registro.', acima,
+      [['ug','UG'],['acao','Ação'],['po','PO'],['ptres','PTRES'],['gnd','GND'],['info','Motivo do alerta'],['cred','Crédito da UG','n'],['emp','Empenhado','n'],['valor','Empenhado a mais','n']]);
+  }catch(e){}
   const COL_DOT = [['ano','Exercício'],['ug','UG responsável'],['sitc','Onde está o crédito / o que fazer','w'],['acao','Ação'],['po','PO'],['poNome','Plano orçamentário','w'],['ptres','PTRES'],['pi','PI'],['emenda','Emenda (autor)'],['benef','Beneficiário(s) indicado(s) no SIOP','w'],
     ['fonte','Fonte'],['rp','RP'],['depto','Área na planilha SIOP SDR'],['info','Motivo do alerta'],['atual','Dotação atual do PTRES','m'],['empP','Empenhado no PTRES','m'],['disp','Disponível nesta linha','n'],['bloq','Bloqueado','n']];
   // uma linha por UG que tem o crédito; o que sobra da dotação disponível e não está em UG nenhuma vira a linha "não descentralizado"
