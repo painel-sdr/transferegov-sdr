@@ -223,6 +223,8 @@ jobs:
         run: |
           cd saida
           date -u '+%Y%m%d%H%M%S' > versao.txt
+          # versoes.json: hash de cada arquivo · o painel guarda cada arquivo no navegador pela chave do hash e só baixa de novo o que mudou
+          python3 -c "import os,json,hashlib;m={};[m.__setitem__(os.path.relpath(os.path.join(r,f),'.').replace(os.sep,'/'),hashlib.sha1(open(os.path.join(r,f),'rb').read()).hexdigest()[:12]) for r,d,fs in os.walk('.') if '.git' not in r for f in fs if f not in ('versao.txt','versoes.json')];json.dump(m,open('versoes.json','w'),separators=(',',':'))"
           for f in *; do echo "::notice title=$f::$(du -h "$f" | cut -f1)"; done
           git init -q
           git checkout -q -b dados

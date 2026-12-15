@@ -2493,6 +2493,8 @@ const IDB2 = (() => { let dbp = null;
            set: (k, d) => op('readwrite', st => st.put({t:Date.now(), d}, k)).catch(() => null),
            del: k => op('readwrite', st => st.delete(k)).catch(() => null),
            // apaga as cópias de versões antigas dos dados do robô (mantém só a versão atual)
+           limparH: hashes => op('readwrite', st => { const r = st.openCursor(); r.onsuccess = () => { const c = r.result; if(!c) return; const m = /^h([0-9a-f]+)\|/.exec(String(c.key));
+             if(m && !hashes.has(m[1])) c.delete(); c.continue(); }; return r; }).catch(() => null),
            limparTG: atual => op('readwrite', st => { const r = st.openCursor(); r.onsuccess = () => { const c = r.result; if(!c) return; const k = String(c.key);
              if((k.startsWith('tg|') || /^v\d+\|/.test(k)) && !(atual && k.startsWith(atual))) c.delete(); c.continue(); }; return r; }).catch(() => null) }; })();
 async function baixar(chave){
@@ -5767,8 +5769,8 @@ const FAIXAS_VENC = ['Até 30 dias','Até 60 dias','Até 90 dias','Até 180 dias
 function carregarTG(){
   if(!TG_LIGADO || TG || _tgP) return;
   _tgP = (async () => {
-    let txt = await IDB2.get(await tgVer()+'tg|painel3');
-    if(!txt){ const t0 = performance.now(); txt = await textoGz(TG_URL+'.gz'); if(!txt){ const r = await fetch(TG_URL, {cache:'no-store'}); if(!r.ok) throw new Error('HTTP '+r.status); txt = await r.text(); } TEMPOS.tg = Math.round((performance.now() - t0)/100)/10; IDB2.set(await tgVer()+'tg|painel3', txt); }
+    let txt = await IDB2.get(await tgChave(TG_URL)+'tg|painel3');
+    if(!txt){ const t0 = performance.now(); txt = await textoGz(TG_URL+'.gz'); if(!txt){ const r = await fetch(TG_URL, {cache:'no-store'}); if(!r.ok) throw new Error('HTTP '+r.status); txt = await r.text(); } TEMPOS.tg = Math.round((performance.now() - t0)/100)/10; IDB2.set(await tgChave(TG_URL)+'tg|painel3', txt); }
     let meta = await IDB2.get(await tgVer()+'tg|meta3');
     if(!meta){ try{ const r = await fetch(TG_META, {cache:'no-store'}); if(r.ok){ meta = await r.json(); delete meta.log; delete meta.cabecalhos; IDB2.set(await tgVer()+'tg|meta3', meta); } }catch(e){} }
     const rows = parseCSV(txt), H = rows[0] || [], m = new Map();
@@ -5834,11 +5836,18 @@ let TG_VER = null;
 function tgVer(){ return TG_VER || (TG_VER = fetch('https://raw.githubusercontent.com/painel-sdr/transferegov-sdr/dados/versao.txt?_='+Date.now(), {cache:'no-store'})
   .then(r => r.ok ? r.text() : '').then(v => { const p = (v||'').trim() ? 'v'+v.trim()+'|' : ''; if(p) IDB2.limparTG(p); return p; }).catch(() => '')); }
 const TG_EMP_URL = 'https://raw.githubusercontent.com/painel-sdr/transferegov-sdr/dados/painel_empenhos.csv';
+// 15/12/2026: cache por arquivo. O robô publica versoes.json (arquivo → hash); a chave do cache de cada arquivo é o hash dele,
+// então uma rodada nova só faz baixar de novo os arquivos que mudaram (antes, toda rodada apagava o cache inteiro)
+let _tgMan = null;
+function tgManifesto(){ return _tgMan || (_tgMan = fetch(TG_EMP_URL.replace('painel_empenhos.csv', 'versoes.json')+'?_='+Date.now(), {cache:'no-store'})
+  .then(r => r.ok ? r.json() : null).then(m => { if(m && typeof m === 'object'){ IDB2.limparH(new Set(Object.values(m).map(String))); return m; } return null; }).catch(() => null)); }
+async function tgChave(url){ const m = await tgManifesto(), nome = (String(url).split('/dados/')[1] || '').split('?')[0], h = m && m[nome];
+  return h && /^[0-9a-f]+$/.test(h) ? 'h'+h+'|' : await tgVer(); }
 let _tgEmp = null;
 function carregarEmpTG(){
   return _tgEmp || (_tgEmp = (async () => {
-    let txt = await IDB2.get(await tgVer()+'tg|emp');
-    if(!txt){ const r = await fetch(TG_EMP_URL, {cache:'no-store'}); if(!r.ok) throw new Error('HTTP '+r.status); txt = await r.text(); IDB2.set(await tgVer()+'tg|emp', txt); }
+    let txt = await IDB2.get(await tgChave(TG_EMP_URL)+'tg|emp');
+    if(!txt){ const r = await fetch(TG_EMP_URL, {cache:'no-store'}); if(!r.ok) throw new Error('HTTP '+r.status); txt = await r.text(); IDB2.set(await tgChave(TG_EMP_URL)+'tg|emp', txt); }
     const rows = parseCSV(txt), H = rows[0] || [], porInst = new Map(), porNE = new Map();
     rows.slice(1).forEach(r => { if(!r[0]) return; const o = {}; H.forEach((h,i) => o[h] = (r[i]||'').trim());
       if(!porInst.has(o.nr_instrumento)) porInst.set(o.nr_instrumento, []); porInst.get(o.nr_instrumento).push(o);
@@ -5986,7 +5995,7 @@ window.__fichaPropTG = (d, eq) => {
   try{ el.scrollIntoView({block:'start', behavior:'smooth'}); }catch(e){ el.scrollIntoView(); }
 };
 // arquivos do robô pedidos pelas páginas (guardados 2 h no navegador)
-window.__tgGet = async url => { const k = await tgVer()+'tg|url|'+url; let txt = await IDB2.get(k); if(txt) return txt;
+window.__tgGet = async url => { const k = await tgChave(url)+'tg|url|'+url; let txt = await IDB2.get(k); if(txt) return txt;
   const r = await fetch(url, {cache:'no-store'}); if(!r.ok) throw new Error('HTTP '+r.status); txt = await r.text(); IDB2.set(k, txt); return txt; };
 // a página de Propostas (robô) pede os dados da equipe da 420013 (planilha de Propostas)
 // fonte: planilha BASE PROPOSTAS SDR (colunas da equipe Z:AF); se não der para ler, a planilha antiga de Propostas
@@ -6060,7 +6069,7 @@ const TG_EXEC = `<style id="kx-tg">
 async function montarPaginaTG(aba){
   const alvo = document.getElementById('tgPag'); if(!alvo) return;
   try{
-    const chave = await tgVer()+'tg|pag|'+aba;
+    const chave = await tgChave(TG_EMP_URL.replace('painel_empenhos.csv', TG_PAGINAS[aba]))+'tg|pag|'+aba;
     let html = await IDB2.get(chave);
     if(!html){ const r = await fetch(TG_EMP_URL.replace('painel_empenhos.csv', TG_PAGINAS[aba]), {cache:'no-store'}); if(!r.ok) throw new Error('HTTP '+r.status); html = await r.text(); IDB2.set(chave, html); }
     if((aba==='ted' ? !(VIEW && (VIEW.id==='tedapi' || TED_ABA==='api')) : aba==='orc' ? !(VIEW && VIEW.id==='orcacao') : aba==='repasse' ? !(VIEW && VIEW.id==='repasse') : PARC_ABA!==aba) || !document.getElementById('tgPag')) return;
@@ -6556,7 +6565,7 @@ async function abrirFichaTedGeral(num, origem, senao){
   fundo.addEventListener('click', () => fecharFichaTedGeral());
   document.body.appendChild(fundo); document.body.appendChild(caixa); window.__tedG = {fundo, caixa};
   try{
-    const ch = await tgVer()+'tg|pag|ted'; let html = await IDB2.get(ch);
+    const ch = await tgChave(TG_EMP_URL.replace('painel_empenhos.csv', TG_PAGINAS.ted))+'tg|pag|ted'; let html = await IDB2.get(ch);
     if(!html){ const r = await fetch(TG_EMP_URL.replace('painel_empenhos.csv', TG_PAGINAS.ted), {cache:'no-store'}); if(!r.ok) throw new Error('HTTP '+r.status); html = await r.text(); IDB2.set(ch, html); }
     if(!window.__tedG || window.__tedG.caixa !== caixa) return;
     const fr = document.createElement('iframe'); fr.title = 'Ficha do TED '+num; fr.style.cssText = 'width:100%;border:0;display:block;height:420px;background:transparent';
