@@ -10,9 +10,14 @@
 .rolar{max-height:460px;overflow:auto;padding-right:4px}.vertodos{margin-top:8px;border:1px solid #b9c7d3;background:#fff;color:#1f4e79;font:600 12.5px inherit;font-family:inherit;padding:6px 14px;border-radius:8px;cursor:pointer}.vertodos:hover{background:#e3edf7}
 .tot2{font-size:11.5px;color:#7b8790;margin:6px 2px 0}.hb .hbr{white-space:normal;line-height:1.2;font-size:12.5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .anos .ano.velho{cursor:default}.anos .ano.velho:hover{background:none}
+.pbusca{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #d7e0e6;border-radius:12px;padding:10px 12px;margin:0 0 12px}
+.pbusca span{font-size:18px}.pbusca input{flex:1;border:1px solid #b9c7d3;border-radius:8px;padding:9px 12px;font:14px inherit;font-family:inherit;min-width:0}
+.pbusca input:focus{outline:2px solid #2e8a57;border-color:#2e8a57}.pbusca button{border:0;background:#1f4e79;color:#fff;font:700 13.5px inherit;font-family:inherit;padding:10px 18px;border-radius:8px;cursor:pointer}
+.pbusca small{font-size:12.5px;color:#66727c;white-space:nowrap}
 </style></head><body>
 <div class="wrap">
 <div class="nota" id="nota"></div><p class="d" id="stAnos" style="margin:-6px 0 10px 4px"></p>
+<div class="pbusca"><span aria-hidden="true">🔎</span><input type="search" id="buscaTopo" autocomplete="off" placeholder="Buscar proposta: nº, proponente, município, CNPJ ou parlamentar… (vários: separe por ;)" aria-label="Buscar proposta: nº, proponente, município, CNPJ ou parlamentar"><small id="buscaTopoN"></small><button type="button" id="buscaTopoAbrir">Abrir ficha</button></div>
 <section class="card"><div class="filtros" id="filtros"></div><button class="btn" id="limpar">Limpar filtros</button> <span id="contagem" style="font-size:13px;color:#66727c;margin-left:12px"></span></section>
 <div class="kp" id="kp"></div>
 <section class="card"><h3>Caminho da proposta</h3><p class="d">do cadastro até virar instrumento · clique numa etapa para filtrar</p><div class="funil" id="funil"></div><div class="funil-rej" id="rej"></div></section>
@@ -90,7 +95,14 @@ const SEL = {};
 const esc = s => String(s??'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fm = v => window.__FM_EXATO ? '§'+(+v||0) : fm0_(v), fm0_ = v => v>=1e9 ? (v/1e9).toFixed(2).replace('.',',')+' Bi' : v>=1e6 ? (v/1e6).toFixed(2).replace('.',',')+' Mi' : (v/1e3).toFixed(1).replace('.',',')+' Mil';
 const R$ = v => window.__FM_EXATO ? '§'+(+v||0) : R0_(v), R0_ = v => 'R$ '+Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2});
-function filtrar(exceto){ return D.filter(o => FIL.every(([k]) => k===exceto || !SEL[k] || String(o[k])===SEL[k])); }
+// busca do topo (15/12/2026): vale para a página inteira · vários termos separados por ; (qualquer um) · + exige os dois
+const semAc = s => String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+let BT = [];
+const txtBusca = o => o._q || (o._q = semAc([o.np, o.ni, o.prop, o.mun, o.uf, o.parl, o.cnpj, o.em, o.prog].join(' ')) + ' ' + String(o.cnpj||'').replace(/\D/g,''));
+const passaBusca = o => !BT.length || BT.some(t => t.every(p => txtBusca(o).includes(p)));
+function base(){ return BT.length ? D.filter(passaBusca) : D; }   // filtro.js usa base() como ponto de partida de filtrar()
+function lerBuscaTopo(){ BT = String(document.getElementById('buscaTopo').value||'').split(/[;\n\t]+/).map(t => t.split('+').map(x => semAc(x.trim())).map(x => /^[\d.\/-]+$/.test(x) && x.replace(/\D/g,'').length >= 14 ? x.replace(/\D/g,'') : x).filter(Boolean)).filter(t => t.length); }
+function filtrar(exceto){ return D.filter(o => FIL.every(([k]) => k===exceto || !SEL[k] || String(o[k])===SEL[k]) && passaBusca(o)); }
 function desenharFiltros(){
   document.getElementById('filtros').innerHTML = FIL.map(([k,n,novo]) => {
     const base = filtrar(k), vals = [...new Set(base.map(o => String(o[k])))].sort((a,b) => k==='ano' ? b.localeCompare(a) : a.localeCompare(b,'pt'));
@@ -150,6 +162,7 @@ function render(){
   desenharFiltros();
   const L = filtrar(), tot = L.length, s = k => L.reduce((a,o) => a+o[k], 0);
   document.getElementById('contagem').textContent = `${tot.toLocaleString('pt-BR')} propostas no recorte`;
+  document.getElementById('buscaTopoN').textContent = BT.length ? `${tot.toLocaleString('pt-BR')} encontrada${tot===1?'':'s'}` : '';
   const cel = L.filter(o => o.grupo==='Celebrada'), ana = L.filter(o => o.grupo==='Enviada / em análise' || o.grupo==='Em complementação'), apr = L.filter(o => o.grupo==='Aprovada'), rej = L.filter(o => o.grupo==='Rejeitada');
   const eq = L.filter(o => o.equipe==='Equipe 420013 (na planilha)'), eqAt = L.filter(o => o.equipe.startsWith('Ação da 420013'));
   const cPr = [['Ano',o=>`<b>${esc(o.ano)}</b>`],['Proposta',o=>`<b>${esc(o.np)}</b><small>${o.ni?'instrumento '+esc(o.ni):'—'}</small>`],['Proponente / local',o=>`${esc(o.prop.slice(0,50))}<small>${esc(o.mun)}/${esc(o.uf)} · ${tag(o)}</small>`],['Parlamentar',o=>esc(o.parl)],['Repasse proposto',o=>fm(o.vr),'n']];
@@ -207,7 +220,15 @@ document.addEventListener('click', e => {
     const o = D.find(x => String(x.id)===k.slice(1)); if(o && ABERTO.has(k) && !o.obF) objCompleto(o).then(render); return; }
   const f = e.target.closest('[data-k][data-v]'); if(f){ const k = f.dataset.k, v = f.dataset.v; alternar(k, v); for(const p in PAG) PAG[p]=0; render(); }
 });
-document.getElementById('limpar').onclick = () => { for(const k in SEL) delete SEL[k]; render(); };
+document.getElementById('limpar').onclick = () => { for(const k in SEL) delete SEL[k]; document.getElementById('buscaTopo').value = ''; BT = []; render(); };
+let _btT = null;
+document.getElementById('buscaTopo').oninput = () => { clearTimeout(_btT); _btT = setTimeout(() => { lerBuscaTopo(); for(const p in PAG) PAG[p]=0; render(); }, 250); };
+function abrirPrimeira(){ lerBuscaTopo(); render(); const L = filtrar().slice().sort((a,b) => b.ano.localeCompare(a.ano) || b.vr-a.vr);
+  if(!BT.length || !L.length) return; const o = L[0];
+  if(parent.__fichaPropTG) objCompleto(o).then(() => { try{ parent.__fichaPropTG({...o, sitCurta: curtoSit(o.sit)}, EQ && EQ.get(o.k)); }catch(x){} });
+  if(L.length > 1) try{ document.getElementById('lista').scrollIntoView({behavior:'smooth', block:'start'}); }catch(x){} }
+document.getElementById('buscaTopoAbrir').onclick = abrirPrimeira;
+document.getElementById('buscaTopo').onkeydown = e => { if(e.key === 'Enter'){ e.preventDefault(); abrirPrimeira(); } };
 document.getElementById('busca').oninput = () => { PAG.l = 0; render(); };
 render();
 __FILTRO__
