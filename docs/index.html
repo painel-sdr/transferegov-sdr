@@ -11153,7 +11153,9 @@ async function lerDatas0(v){
 // texto curto para uma tela do Tesouro (usa a aba MAIS ANTIGA: é o limite do que está atualizado)
 // mostra a data MAIS RECENTE da base; se alguma aba ficou com data de um dia anterior, avisa quantas
 const diaDe = d => d ? new Date(d).setHours(0,0,0,0) : 0;
-function atrasadas(v){ const d = DATAS[v]; if(!d || !d.ult) return []; return d.abas.filter(a => a.data && diaDe(a.data) < diaDe(d.ult)); }
+// 15/12/2026: aba vazia (ação sem nenhum movimento, ex.: RAP 00PN e 8606) não conta como "com data anterior"
+function atrasadas(v){ const d = DATAS[v]; if(!d || !d.ult) return []; const vaz = new Set(((DADOS[v] && DADOS[v].vazias) || []).map(String));
+  return d.abas.filter(a => a.data && diaDe(a.data) < diaDe(d.ult) && !vaz.has(String(a.nome))); }
 function textoAtualTG(bases, curto){
   if(bases.length > 1){ const t = bases.map(v => DATAS[v] && DATAS[v].ult ? v.toUpperCase()+' '+fmtAtual(DATAS[v].ult, true)+(atrasadas(v).length ? '*' : '') : '').filter(Boolean); return t.length ? 'Atualizado em '+t.join(' · ') : ''; }
   const ds = bases.map(v => DATAS[v]).filter(Boolean); if(!ds.length) return '';
