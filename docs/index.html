@@ -11665,8 +11665,11 @@ const AL_EQUIPE = new Set(['130010', '420013']);
 Object.assign(AL, {mud:{}, temHist:{}, dep:[], ctrl:[], faixa:{}, verRes:false, novosPrim:false});
 let _alJson = null;
 async function alJson(){ if(_alJson && Date.now() - _alJson.t < 10*60*1000) return _alJson.j;
-  const r = await fetch(RAW_DADOS+'alertas.json?v='+new Date().toISOString().slice(0,13), {cache:'no-store'}); if(!r.ok) throw new Error(r.status === 404 ? 'o robô ainda não gerou os alertas' : 'HTTP '+r.status);
-  const j = lgpdObj(await r.json()); _alJson = {t: Date.now(), j}; return j; }
+  // 15/12/2026: a versão compactada (.gz, ~10x menor) guardada no navegador pelo hash do arquivo; sem ela, o .json de antes
+  let txt = null; const gz = RAW_DADOS+'alertas.json.gz', ch = (await tgChave(gz))+'tg|alertas';
+  try{ txt = await IDB2.get(ch); if(!txt){ txt = await textoGz(gz); if(txt && txt.trim().startsWith('{')) IDB2.set(ch, txt); else txt = null; } }catch(e){ txt = null; }
+  if(!txt){ const r = await fetch(RAW_DADOS+'alertas.json?v='+new Date().toISOString().slice(0,13), {cache:'no-store'}); if(!r.ok) throw new Error(r.status === 404 ? 'o robô ainda não gerou os alertas' : 'HTTP '+r.status); txt = await r.text(); }
+  const j = lgpdObj(JSON.parse(txt)); _alJson = {t: Date.now(), j}; return j; }
 // nas Parcerias, a coluna DEPARTAMENTO da planilha vale primeiro (o Transferegov põe a 130255 e a 130010 dentro da 130141)
 let _alDepPl = null;
 async function alDepPlanilha(L){
