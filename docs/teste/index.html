@@ -2683,7 +2683,7 @@ async function orcamentoDoTesouro(S){
     // Fica de fora o que a setorial (130101) mandou direto para a DA (130005), superintendências e outras UGs do MAPA.
     // A dotação passa a ser o crédito que as UGs da SDR receberam (provisão); a dotação do PO inteiro fica na 130101 e não é só nossa.
     const ug_ = g(r,'ug'), e2000 = acao === '2000', nossa = ORC_UG_SDR.has(ug_);
-    if(e2000 && !nossa && /^13/.test(ug_)) return;
+    if(e2000 && !nossa && /^130/.test(ug_)) return;   // 130xxx = UGs do próprio MAPA (DA, SFAs, INMET…); Embrapa (135xxx) entra pelo destaque
     const dep2000 = DEP_UG[g(r,'ug')] || (acao==='2000' && po==='000K' && g(r,'ug')==='130010' ? 'CEPLAC' : '');   // a parte da 000K executada pela CEPLAC
     const k = [acao, po, g(r,'ptres'), g(r,'gnd'), g(r,'rp'), dep2000].join('|');
     const o = ag.get(k) || ag.set(k, {acao, po, acaoNome: acao+' - '+g(r,'acao_nome'), poNome: g(r,'po_nome'), ptres: g(r,'ptres'), gnd: g(r,'gnd'), rpTG: g(r,'rp'), pi:'', depFixo: dep2000,
