@@ -83,27 +83,32 @@ function atualizarRelatorio() {
 
     // ---------- aba Empenhos ----------
     const E = d.empenhos || [];
-    if (eUltAnt >= 5) se.getRange(5, 1, eUltAnt - 4, 12).clearContent();
+    if (eUltAnt >= 5) se.getRange(5, 1, eUltAnt - 4, 13).clearContent();
     // coluna L: saldo a liquidar do SIAFI (CONRAZÃO) quando for mais novo que o Tesouro; o Saldo (J) usa ele quando houver
     se.getRange(4, 12).setValue(d.siafi ? 'A liquidar SIAFI (' + d.siafi + ')' : 'A liquidar SIAFI').setFontWeight('bold').setBackground('#1f5f43').setFontColor('#ffffff').setWrap(true);
+    // 16/12/2026: coluna M = liquidado. O Saldo (J) da NE do ano é o "a liquidar" (empenhado − cancelado − liquidado),
+    // o mesmo da conta 622920101 do SIAFI. Antes era empenhado − pago e nunca batia com o CONRAZÃO.
+    se.getRange(4, 13).setValue('Liquidado em ' + d.ano + ' (RAP: pago)').setFontWeight('bold').setBackground('#1f5f43').setFontColor('#ffffff').setWrap(true);
+    se.getRange(4, 10).setValue('Saldo (a liquidar; RAP: a pagar)');
     const ultE = 4 + Math.max(E.length, 1);
     const saldoNe = {};
     if (E.length) {
       const linE = E.map((e, i) => {
         const rr = 5 + i;
         const sf = e.siafi !== undefined && e.siafi !== null;
-        saldoNe[e.ne] = sf ? e.siafi : e.emp - e.canc - e.pago;
+        const lq = (e.liq !== undefined && e.liq !== null) ? e.liq : e.pago;
+        saldoNe[e.ne] = sf ? e.siafi : e.emp - e.canc - lq;
         return [e.ctr, e.fav, e.ne, e.ano, e.nat, e.acao, e.emp, e.canc, e.pago,
-                '=IF(L' + rr + '<>"",L' + rr + ',G' + rr + '-H' + rr + '-I' + rr + ')',
-                '=IF(J' + rr + '<=0.004,"Zerada",IF(I' + rr + '=0,"Sem pagamento em ' + d.ano + '","Com saldo"))', sf ? e.siafi : ''];
+                '=IF(L' + rr + '<>"",L' + rr + ',G' + rr + '-H' + rr + '-M' + rr + ')',
+                '=IF(J' + rr + '<=0.004,"Zerada",IF(I' + rr + '=0,"Sem pagamento em ' + d.ano + '","Com saldo"))', sf ? e.siafi : '', lq];
       });
-      se.getRange(5, 1, linE.length, 12).setValues(loc_(linE));
-      se.getRange(5, 7, linE.length, 4).setNumberFormat(BRL); se.getRange(5, 12, linE.length, 1).setNumberFormat(BRL);
-      se.getRange(5, 1, linE.length, 12).setBorder(true, true, true, true, true, true, '#d5ddd8', SpreadsheetApp.BorderStyle.SOLID);
+      se.getRange(5, 1, linE.length, 13).setValues(loc_(linE));
+      se.getRange(5, 7, linE.length, 4).setNumberFormat(BRL); se.getRange(5, 12, linE.length, 2).setNumberFormat(BRL);
+      se.getRange(5, 1, linE.length, 13).setBorder(true, true, true, true, true, true, '#d5ddd8', SpreadsheetApp.BorderStyle.SOLID);
       se.getRange(5, 10, linE.length, 1).setFontWeight('bold');
     }
     if (se.getFilter()) se.getFilter().remove();
-    se.getRange(4, 1, ultE - 3, 12).createFilter();
+    se.getRange(4, 1, ultE - 3, 13).createFilter();
 
     // ---------- aba Contratos ----------
     const C = d.contratos, porN = {}; C.forEach(c => porN[c.n] = c);

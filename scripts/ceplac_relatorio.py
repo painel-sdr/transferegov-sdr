@@ -209,10 +209,12 @@ def main():
         if ne not in todas and (y is not None or ne.startswith(str(ANO))): todas[ne] = ''   # todas as do ano, até as zeradas
     for ne, c in sorted(todas.items(), key=lambda t: (t[1] == '', t[1], t[0])):
         x = NE.get(ne) or {}; y = (x.get('y') or {}).get(str(ANO)) or [0] * 9
-        if ne.startswith(str(ANO)): e_, c_, p_, a_ = y[0], 0.0, y[2], str(ANO)
-        else: e_, c_, p_, a_ = y[3] + y[6], y[4] + y[7], y[5] + y[8], ne[:4] + ' (RAP)'
+        # 16/12/2026: o saldo da NE do ano é o "a liquidar" (empenhado − liquidado), o mesmo da conta 622920101 do SIAFI.
+        # Antes era empenhado − pago, que somava também o liquidado ainda não pago e nunca batia com o CONRAZÃO.
+        if ne.startswith(str(ANO)): e_, c_, p_, l_, a_ = y[0], 0.0, y[2], y[1], str(ANO)
+        else: e_, c_, p_, a_ = y[3] + y[6], y[4] + y[7], y[5] + y[8], ne[:4] + ' (RAP)'; l_ = p_   # RAP: saldo a pagar, como antes
         empenhos.append(dict(ctr=c or 'sem contrato', fav=x.get('f', ''), ne=ne, ano=a_, nat=x.get('n', ''), acao=x.get('a', ''),
-                             emp=round(e_, 2), canc=round(c_, 2), pago=round(p_, 2)))
+                             emp=round(e_, 2), canc=round(c_, 2), liq=round(l_, 2), pago=round(p_, 2)))
 
     # pagos do mês anterior ao ano (dez do ano passado), pelo Portal (cache do contratos_pago.py)
     dez_ant = collections.defaultdict(float)
@@ -295,7 +297,7 @@ def main():
                     i_ = dono_robo(ne_) if ne_ in NE else None
                     c_ = num_por_id.get(i_) if i_ else ''
                 empenhos.append(dict(ctr=c_ or 'sem contrato', fav=(sf.get('favorecidos') or {}).get(ne_, ''), ne=ne_, ano=str(ANO), nat='', acao='',
-                                     emp=round(v, 2), canc=0.0, pago=0.0, siafi=v))
+                                     emp=round(v, 2), canc=0.0, liq=0.0, pago=0.0, siafi=v))
     except Exception as e_:
         print('sem saldo do SIAFI:', e_)
 
