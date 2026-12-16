@@ -11760,8 +11760,10 @@ Object.assign(AL, {mud:{}, temHist:{}, dep:[], ctrl:[], faixa:{}, verRes:false, 
 let _alJson = null;
 async function alJson(){ if(_alJson && Date.now() - _alJson.t < 10*60*1000) return _alJson.j;
   // 15/12/2026: a versão compactada (.gz, ~10x menor) guardada no navegador pelo hash do arquivo; sem ela, o .json de antes
-  let txt = null; const gz = RAW_DADOS+'alertas.json.gz', ch = (await tgChave(gz))+'tg|alertas';
-  try{ txt = await IDB2.get(ch); if(!txt){ txt = await textoGz(gz); if(txt && txt.trim().startsWith('{')) IDB2.set(ch, txt); else txt = null; } }catch(e){ txt = null; }
+  // 16/12/2026: tgChave/IDB2/textoGz moram no código antigo (iframe), não aqui — chamá-los travava o "Para agir". Baixa o .gz direto.
+  let txt = null;
+  try{ if(typeof DecompressionStream !== 'undefined'){ const r = await fetch(RAW_DADOS+'alertas.json.gz?v='+new Date().toISOString().slice(0,13), {cache:'no-store'});
+    if(r.ok){ txt = await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).text(); if(!txt.trim().startsWith('{')) txt = null; } } }catch(e){ txt = null; }
   if(!txt){ const r = await fetch(RAW_DADOS+'alertas.json?v='+new Date().toISOString().slice(0,13), {cache:'no-store'}); if(!r.ok) throw new Error(r.status === 404 ? 'o robô ainda não gerou os alertas' : 'HTTP '+r.status); txt = await r.text(); }
   const j = lgpdObj(JSON.parse(txt)); _alJson = {t: Date.now(), j}; return j; }
 // nas Parcerias, a coluna DEPARTAMENTO da planilha vale primeiro (o Transferegov põe a 130255 e a 130010 dentro da 130141)
