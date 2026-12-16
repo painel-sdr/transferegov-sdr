@@ -9071,8 +9071,13 @@ const UO_PROPRIA = '22101';
 // UGs geridas pela SDR: o que elas executam com orçamento da SDR é recurso PRÓPRIO
 const UGS_PROPRIAS = ['130010','130141','130255','420013','135098'];
 // RAP - OUTRAS AÇÕES: só o que as 5 UGs da SDR executam (as ações com aba própria não entram duas vezes: ver donoAcao)
-const escopoSDR = (d, F) => F.so2000 ? (d.acao === '2000' && !UGS_PROPRIAS.includes(d.ug) && d.ug !== UG_SETORIAL)   // a BASE EXE já traz a 2000 das 5 UGs e da setorial: não conta duas vezes
-  : !/OUTRAS/i.test(F.nome||'') || UGS_PROPRIAS.includes(d.ug);
+const escopoSDR = (d, F) => (F.so2000 ? (d.acao === '2000' && !UGS_PROPRIAS.includes(d.ug) && d.ug !== UG_SETORIAL)   // a BASE EXE já traz a 2000 das 5 UGs e da setorial: não conta duas vezes
+  : !/OUTRAS/i.test(F.nome||'') || UGS_PROPRIAS.includes(d.ug)) && nossa2000(d);
+// 16/12/2026 · ação 2000 é de todo o MAPA: só entra o que as 5 UGs da SDR executaram e o que elas descentralizaram.
+// Fora: outras UGs do MAPA (130005 CGEOF, 130248, SFAs… o crédito delas vem da setorial, não de nós) e, fora do MAPA,
+// tudo que não for dos POs 000H/000K (os únicos em que as nossas UGs mandam destaque).
+const nossa2000 = d => d.acao !== '2000' || UGS_PROPRIAS.includes(d.ug) || d.ug === UG_SETORIAL
+  || (!/^130/.test(d.ug) && ['000H','000K'].includes(String(d.po||'').toUpperCase()));
 const ORIGENS = ['PRÓPRIA','SETORIAL 130101','COMPARTILHADA','DESTAQUE ENVIADO','TED RECEBIDO'];   // orçamento da SDR/MAPA — o que vier de outra UO é TED recebido
 const UO_NOME = {'22101':'MAPA','53101':'MIDR – Integração e Desenv. Regional','49101':'MDA – Desenv. Agrário','58101':'MPA – Pesca e Aquicultura'};
 
