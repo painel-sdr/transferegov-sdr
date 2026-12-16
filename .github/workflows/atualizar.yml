@@ -1,10 +1,24 @@
 name: Atualizar dados Transferegov
 
 on:
+  # 16/12/2026 · duas famílias de rodada (horário de Brasília):
+  #   APIs (Transferegov, TED, Contratos.gov.br, Portal, comunicados) + tudo o mais: 07:07 e 10:07
+  #     — o Transferegov publica a carga do dia ~06:31; a das 10:07 é a garantia se a carga atrasar
+  #   Planilhas (Tesouro Gerencial que chega por e-mail nas planilhas, Base Contratos, controles da equipe): 07:27, 12:07 e 16:07
+  #     — não baixa as APIs de novo: parte do que a última rodada publicou e refaz só o que vem das planilhas e os derivados
+  # minuto 07/27 e não 00: na hora cheia o GitHub fica sobrecarregado e atrasa ou pula rodadas agendadas.
+  # Uma rodada nunca começa antes de a anterior terminar (concurrency abaixo): a das 07:27 espera a das 07:07 publicar.
   schedule:
-    - cron: '23 9,12,15,19 * * *'   # 06:23, 09:23, 12:23 e 16:23 (Brasília): os relatórios do Tesouro chegam por e-mail ao longo da manhã
-                                    # minuto 23 e não 00: na hora cheia o GitHub fica sobrecarregado e atrasa ou pula rodadas agendadas
+    - cron: '7 10,13 * * *'     # APIs · 07:07 e 10:07
+    - cron: '27 10 * * *'       # planilhas · 07:27
+    - cron: '7 15,19 * * *'     # planilhas · 12:07 e 16:07
   workflow_dispatch:          # botão "Run workflow" para rodar na hora
+    inputs:
+      modo:
+        description: 'completo (APIs + planilhas) ou planilhas (só planilhas, sem baixar as APIs)'
+        type: choice
+        options: [completo, planilhas]
+        default: completo
 
 permissions:
   contents: write
@@ -25,15 +39,55 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Modo da rodada (completo = APIs + planilhas · planilhas = só planilhas)
+        id: modo
+        run: |
+          m="${{ github.event.inputs.modo }}"
+          case "${{ github.event.schedule }}" in
+            "27 10 * * *"|"7 15,19 * * *") m=planilhas;;
+          esac
+          [ -n "$m" ] || m=completo
+          echo "modo=$m" >> "$GITHUB_OUTPUT"
+          echo "::notice title=Modo da rodada::$m"
+
+      - name: Rodada de planilhas · parte do que a última rodada publicou (APIs não são baixadas de novo)
+        if: steps.modo.outputs.modo == 'planilhas'
+        run: |
+          rm -rf /tmp/dados_ant saida
+          git clone -q --depth 1 --single-branch -b dados "https://github.com/${{ github.repository }}.git" /tmp/dados_ant
+          mkdir -p saida
+          python - <<'PY'
+          import gzip, os, shutil
+          ANT, S = '/tmp/dados_ant', 'saida'
+          n = 0
+          for raiz, _, arqs in os.walk(ANT):
+              if '/.git' in raiz: continue
+              for a in arqs:
+                  o = os.path.join(raiz, a); rel = os.path.relpath(o, ANT)
+                  if rel in ('versao.txt', 'versoes.json'): continue
+                  alvo = os.path.join(S, rel[:-3] if rel.endswith('.csv.gz') else rel)
+                  os.makedirs(os.path.dirname(alvo) or S, exist_ok=True)
+                  if rel.endswith('.csv.gz'):
+                      with gzip.open(o, 'rb') as fi, open(alvo, 'wb') as fo: shutil.copyfileobj(fi, fo)
+                  else:
+                      shutil.copy2(o, alvo)
+                  n += 1
+          print(f'{n} arquivos da última rodada')
+          PY
+          [ -s saida/atualizacao.json ] || { echo "::error::a última rodada não tem atualizacao.json"; exit 1; }
+
       - name: Recuperar o histórico das obras (dia anterior)
+        if: steps.modo.outputs.modo != 'planilhas'
         run: curl -sfL "https://raw.githubusercontent.com/${{ github.repository }}/dados/historico_obras.csv" -o /tmp/historico_obras.csv || echo "sem histórico anterior"
 
       - name: Baixar e filtrar os dados da SDR
+        if: steps.modo.outputs.modo != 'planilhas'
         run: python scripts/processar.py saida
         env:
           HIST_ANTERIOR: /tmp/historico_obras.csv
 
       - name: Proteção · download do Transferegov falhou? mantém os dados da rodada anterior
+        if: steps.modo.outputs.modo != 'planilhas'
         run: python scripts/manter_anterior.py saida
 
       - name: Base Celebração (Planilha Execução Parcerias SDR · UG 420013)
@@ -41,6 +95,7 @@ jobs:
         run: python scripts/celebracao.py saida
 
       - name: TEDs (API pública de TED)
+        if: steps.modo.outputs.modo != 'planilhas'
         continue-on-error: true
         run: python scripts/ted.py saida
 
@@ -64,6 +119,7 @@ jobs:
         run: python scripts/orcamento.py saida
 
       - name: Contratos.gov.br (API pública · 1x por dia, nas outras rodadas reaproveita)
+        if: steps.modo.outputs.modo != 'planilhas'
         continue-on-error: true
         timeout-minutes: 30
         run: |
@@ -155,6 +211,7 @@ jobs:
           ORC_FOTOS_ANT: /tmp/orc_fotos.json
 
       - name: Comunicados do MGI/Transferegov e da CMO + prazos dos cronogramas de emendas (Calendário de parcerias)
+        if: steps.modo.outputs.modo != 'planilhas'
         continue-on-error: true
         run: |
           curl -sfL "https://raw.githubusercontent.com/${{ github.repository }}/dados/comunicados/comunicados.json" -o /tmp/comunicados_ant.json || echo "sem rodada anterior"
@@ -169,6 +226,7 @@ jobs:
           PY
 
       - name: Viagens a serviço (diárias e passagens · SCDP) das UGs SDR · Portal da Transparência
+        if: steps.modo.outputs.modo != 'planilhas'
         continue-on-error: true
         run: |
           ANO=$(date +%Y)
@@ -206,6 +264,7 @@ jobs:
         run: python scripts/lgpd.py saida
 
       - name: Cópia de segurança dos contratos (só quando a leitura desta rodada foi boa)
+        if: steps.modo.outputs.modo != 'planilhas'
         continue-on-error: true
         run: |
           n=$(wc -l < saida/contratos_api_ctr.csv 2>/dev/null || echo 0)
