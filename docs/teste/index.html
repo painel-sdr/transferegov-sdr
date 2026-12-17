@@ -14455,15 +14455,16 @@ function rcGestor(C, M){
   else if(gap > 0.15){ cor = 'r'; tit = 'Pagamento '+pc(gap)+' abaixo do previsto'; }
   else if(gap > 0.05 || (dias !== null && dias <= 120)){ cor = 'a'; tit = [gap > 0.05 ? 'pagamento '+pc(gap)+' abaixo do previsto' : '', dias !== null && dias <= 120 ? 'contrato vence em '+dias+' dias' : ''].filter(Boolean).join(' e '); tit = 'Atenção: '+tit; }
   else tit = modo === '12m' ? 'Pagamentos dos últimos 12 meses dentro do valor anual estimado' : 'Pagamento em dia com o tempo do contrato';
-  txt = modo === '12m' ? `Vigência indeterminada: nos últimos 12 meses pagou ${C2(pago)} de ${C2(tot)} por ano (${pc(pPago)}).`
-    : `Pagou ${C2(pago)} de ${C2(tot)} (${pc(pPago)}).` + (devido !== null ? ` Pelo tempo deveria estar em ${pc(pTempo)}.` : ' Compra: só é pago o que é entregue.')
-      + (sobra !== null && Math.abs(sobra) > tot * 0.03 && dias > 0 ? (sobra > 0 ? ` Mantida a média atual, o contrato termina com cerca de <b>${C2(sobra)} sem pagar</b>.` : ` Mantida a média atual, o pagamento passaria o valor do contrato em <b>${C2(-sobra)}</b>.`) : '');
+  // 17/12/2026: texto do topo e os 5 cartões em valor cheio (R$ 197.400,00), não abreviado
+  txt = modo === '12m' ? `Vigência indeterminada: nos últimos 12 meses pagou ${riR(pago)} de ${riR(tot)} por ano (${pc(pPago)}).`
+    : `Pagou ${riR(pago)} de ${riR(tot)} (${pc(pPago)}).` + (devido !== null ? ` Pelo tempo deveria estar em ${pc(pTempo)}.` : ' Compra: só é pago o que é entregue.')
+      + (sobra !== null && Math.abs(sobra) > tot * 0.03 && dias > 0 ? (sobra > 0 ? ` Mantida a média atual, o contrato termina com cerca de <b>${riR(sobra)} sem pagar</b>.` : ` Mantida a média atual, o pagamento passaria o valor do contrato em <b>${riR(-sobra)}</b>.`) : '');
   // 5 números
   const k5 = [
-    ['Valor do contrato', C2(tot), modo === '12m' ? 'valor anual de referência' : modo === 'serv' ? Math.round((fim - ini) / MS)+' meses · '+C2(mensal)+'/mês' : 'teto da compra', ''],
-    [modo === '12m' ? 'Pago em 12 meses' : 'Pago até hoje', C2(pago), pc(pPago)+' do contrato', '', `<div class="rg-bar"><i style="width:${Math.min(100, pPago*100).toFixed(1)}%"></i></div>`],
-    ['Falta pagar', modo === '12m' ? '—' : C2(Math.max(0, falta)), modo === '12m' ? 'contrato sem fim definido' : acima ? 'pagou '+C2(-falta)+' acima' : pc(Math.max(0, falta)/tot)+(dias > 0 ? ' · '+tRest+' de vigência' : ''), 'o'],
-    ['Atraso hoje', devido === null || modo === '12m' ? '—' : C2(atraso), devido === null ? 'compra: sem previsto pelo tempo' : modo === '12m' ? '' : 'previsto '+C2(devido)+' × pago', atraso > tot * 0.05 ? 'r' : ''],
+    ['Valor do contrato', riR(tot), modo === '12m' ? 'valor anual de referência' : modo === 'serv' ? Math.round((fim - ini) / MS)+' meses · '+riR(mensal)+'/mês' : 'teto da compra', ''],
+    [modo === '12m' ? 'Pago em 12 meses' : 'Pago até hoje', riR(pago), pc(pPago)+' do contrato', '', `<div class="rg-bar"><i style="width:${Math.min(100, pPago*100).toFixed(1)}%"></i></div>`],
+    ['Falta pagar', modo === '12m' ? '—' : riR(Math.max(0, falta)), modo === '12m' ? 'contrato sem fim definido' : acima ? 'pagou '+riR(-falta)+' acima' : pc(Math.max(0, falta)/tot)+(dias > 0 ? ' · '+tRest+' de vigência' : ''), 'o'],
+    ['Atraso hoje', devido === null || modo === '12m' ? '—' : riR(atraso), devido === null ? 'compra: sem previsto pelo tempo' : modo === '12m' ? '' : 'previsto '+riR(devido)+' × pago', atraso > tot * 0.05 ? 'r' : ''],
     ['Vencimento', indet ? 'Indeterminado' : riDt(fim), indet ? 'sem data de fim' : dias < 0 ? 'vencido há '+(-dias)+' dias' : dias+' dias'+(dias <= 120 ? ' · prazo de 120 dias já passou' : ''), dias !== null && dias <= 120 ? 'r' : '']];
   // velocímetro (opção 1 aprovada: verde e âmbar, tamanho reduzido)
   const CP = acima ? '#b3261e' : '#1f7a43', CA = '#f6d58a', CT = '#1f4e79', CF = '#e8eee9', CTX = '#9a6a00', temPrev = devido !== null && modo !== '12m';
