@@ -179,6 +179,10 @@ def ted(saida):
         out.append(alerta(menu, 'y', 'ncsemne', 'Crédito descentralizado sem empenho pela unidade', 'Cobrar da unidade descentralizada o empenho do crédito recebido.', [I(r, 'NC sem empenho') for r in ncsemne]))
         comp = [r for r in L if f(r.get('A comprovar (Tesouro)')) > 0 and d(r) is not None and d(r) < -60]
         out.append(alerta(menu, 'y', 'comprovar', 'Saldo a comprovar com a vigência encerrada há mais de 60 dias', 'Cobrar o relatório de cumprimento do objeto e a comprovação no SIAFI.', [I(r, 'a comprovar no Tesouro') for r in comp]))
+        # 17/12/2026: NC enviada sem nº de TED no SIAFI e sem processo no controle da equipe (ex.: 2025NC000002, 130141 → UFU)
+        sc = [r for r in L if r.get('Fase (painel)') == 'Sem cadastro · só NC no SIAFI']
+        out.append(alerta(menu, 'r', 'tedsemcad', 'NC enviada sem nº de TED no SIAFI (confrontar)', 'Confrontar a NC com o processo: localizar o TED assinado, cadastrar o nº no SIAFI/Transferegov e lançar no controle da equipe; se for dispensa de TED, registrar na aba Dispensa.',
+                          [I(r, 'NC ' + (r.get('Plano de ação') or '') + ' sem nº de TED') for r in sc]))
         # (04/11/2026) saiu o alerta "Diferença entre a API do TED e o Tesouro": os valores do TED vêm só do Tesouro e da planilha de controle
     for a in out:
         a['cols'] = COL_TED

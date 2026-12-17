@@ -478,6 +478,8 @@ def ted(pasta):
         if not x['ted'] and x['ug_emit'] in UGS_SDR:   # NC da SDR sem nº de TED (dispensa de TED): liga pelo processo escrito na observação
             for pr in re.findall(r'\d{5}\.?\d{6}/?\d{4}-?\d{2}', x['obs'] or ''):
                 ncProc[re.sub(r'\D', '', pr)].append([x['nc'], x['data'], x['ug_emit'], x['ug_fav'], f(x['valor']), x['ptres'], x['pi'], x['nd'], x['rp'], 'Tesouro', x.get('evento') or '', x['acao'], x['obs'][:200]])
+            if not re.search(r'\d{5}\.?\d{6}/?\d{4}-?\d{2}', x['obs'] or ''):   # sem processo na observação: agrupa pela própria NC
+                ncProc['NC' + x['ug_emit'] + (x['nc_completa'] or x['nc'])].append([x['nc'], x['data'], x['ug_emit'], x['ug_fav'], f(x['valor']), x['ptres'], x['pi'], x['nd'], x['rp'], 'Tesouro', x.get('evento') or '', x['acao'], x['obs'][:200]])
     # devoluções sem nº de TED: 1º processo citado na descrição · 2º a NC de envio da SDR para a mesma unidade com mesmo PTRES, PI e ND
     envio = collections.defaultdict(set)
     for x in nc_uni:
@@ -627,6 +629,42 @@ def ted(pasta):
                            fase='Recebido sem nº de TED', sei='', ass='', ini='', fim='', dias=None, fir=v, nc=v, op=0.0, pf=0.0, ar=0.0, rp=' | '.join(sorted({x['rp'] for x in L if x['rp']})),
                            emd='', ult='', link='', ns='', ncs=ncs_, pfs=[], cro=[], prox=None, par=[], met=[], org='Recebido sem nº de TED', tes=None, dif=[], ncT=len(L),
                            nca=[[ac, x['ptres'], x['pi'], x['nd'], x['rp'], f(x['valor'])] for x in L][:20], nes=[], neT=[0.0, 0.0, 0.0, 0.0]))
+    # ---- 17/12/2026: NC enviada pela SDR a outro órgão SEM nº de TED no SIAFI (ex.: 2025NC000002, 130141 → UFU, R$ 191.000,00).
+    # Antes ficava fora da lista. Entra agrupada pelo processo da observação (ou pela própria NC), com fase "Sem cadastro · só NC no SIAFI",
+    # quando o processo não está em nenhum TED da lista nem no controle da equipe (lá vira dispensa de TED). Gera alerta para confrontar.
+    dg_ = lambda v: re.sub(r'\D', '', v or '')
+    procUsados = {dg_(p_) for o in linhas for p_ in re.findall(r'\d{5}\.?\d{6}/?\d{4}-?\d{2}', o.get('sei') or '')}
+    procUsados |= {dg_(e.get('Processo')) for e in ler(tp, 'ted_equipe.csv') if len(dg_(e.get('Processo'))) > 10}
+    n_sc = 0
+    porFav = collections.defaultdict(list)   # um processo com NC para mais de uma unidade (ex.: 21000.046916/2024-61: SEGES e UFAL) vira uma linha por unidade
+    for pk, L in ncProc.items():
+        if pk in procUsados:
+            continue
+        favs = {str(x[3]) for x in L if x[9] != 'Devolução'}
+        for x in L:
+            uf_ = str(x[2]) if x[9] == 'Devolução' else str(x[3])
+            porFav[(pk, uf_ if uf_ in favs or len(favs) != 1 else next(iter(favs)))].append(x)
+    for (pk, _uf), L in sorted(porFav.items()):
+        L = [x for x in L if x[9] == 'Devolução' or (str(x[3]) not in UGS_SDR and not str(x[3]).startswith('240'))]   # fora: SDR → SDR e movimentação interna do MAPA (CGOF/CGRL)
+        v = round(sum(x[4] for x in L), 2)
+        if not L or v < 0.01:
+            continue
+        L.sort(key=lambda x: (x[1][-4:], x[1][3:5], x[1][:2]))
+        prF = '' if pk.startswith('NC') else f'{pk[:5]}.{pk[5:11]}/{pk[11:15]}-{pk[15:17]}'
+        env_ = [x for x in L if x[9] != 'Devolução']
+        if not env_:
+            continue
+        ugE, ugF = env_[0][2], env_[0][3]
+        nomeF = next((x['nome_fav'] for x in nc_uni if x['ug_fav'] == ugF and x.get('nome_fav')), '')
+        ac = sorted({x[11] for x in L if x[11]})
+        linhas.append(dict(id='S%d' % n_sc, n='', ano=(L[0][1] or '')[-4:] or '(sem ano)', cod=', '.join(dict.fromkeys(x[0] for x in L))[:80], er='Enviado',
+                           ugd=ugE, und=UGN_PY.get(ugE, ugE), ugr=ugF, unr=nomeF or ugF, orr='(NC sem nº de TED)', uge=ugF, prog='', acao=' | '.join(ac) or '(sem ação)',
+                           obj=('NC sem nº de TED no SIAFI · ' + (L[0][12] or ''))[:400], sp='(sem cadastro)', st='(sem termo)', fase='Sem cadastro · só NC no SIAFI',
+                           sei=prF, ass='', ini='', fim='', dias=None, fir=v, nc=v, op=0.0, pf=0.0, ar=0.0, rp=' | '.join(sorted({x[8] for x in L if x[8]})),
+                           emd='', ult='', link='', ns='', ncs=L[:40], pfs=[], cro=[], prox=None, par=[], met=[], org='Sem cadastro · só NC no SIAFI', tes=None, dif=[], ncT=len(L),
+                           nca=[[x[11], x[5], x[6], x[7], x[8], x[4]] for x in L][:20], nes=[], neT=[0.0, 0.0, 0.0, 0.0]))
+        n_sc += 1
+    print(f'NC da SDR sem nº de TED (sem cadastro): {n_sc} linha(s) novas', flush=True)
     # ---- empenhos das unidades que receberam o TED (ted/ted_tesouro_ne.csv): liga pela UG favorecida + PTRES das NCs do TED
     dig = lambda v: re.sub(r'\D', '', v or '')
     idx = collections.defaultdict(set)
@@ -856,7 +894,7 @@ def ted(pasta):
             L_ = acs[o['id']]
         else:
             L_ = collections.defaultdict(float)
-            for x in (o['ncs'] if o.get('org') == 'Só no Tesouro' else []):
+            for x in (o['ncs'] if o.get('org') in ('Só no Tesouro', 'Sem cadastro · só NC no SIAFI') else []):
                 ac, po = ptPO.get(x[5], (x[11], ''))
                 L_[(x[11] or ac, po, x[5], x[8], x[7])] += x[4]
         o['acs'] = [[ac, nomeA.get(ac, ''), po, nomePO.get((ac, po), ''), pt, rp, nd, round(v, 2)]
@@ -898,7 +936,7 @@ def ted(pasta):
     # a API do Transferegov só completa o que não existe nesses dois (os valores dela ficam em o['api'], para comparar)
     pct_ = lambda v: v if isinstance(v, (int, float)) else None
     for o in linhas:
-        if o.get('org') in ('Só no Tesouro', 'Só no controle interno', 'Recebido sem nº de TED'):
+        if o.get('org') in ('Só no Tesouro', 'Só no controle interno', 'Recebido sem nº de TED', 'Sem cadastro · só NC no SIAFI'):
             o['api'] = None
             continue
         t, e = o.get('tes') or {}, o.get('eq') or {}
@@ -974,7 +1012,7 @@ def ted(pasta):
                     o['fase'] = 'Vigência vencida'
     # TEDs que não passaram pelo bloco acima (só no Tesouro, só no controle interno, dispensas): fim também pelo controle da equipe
     for o in linhas:
-        if o.get('org') not in ('Só no Tesouro', 'Só no controle interno', 'Recebido sem nº de TED'):
+        if o.get('org') not in ('Só no Tesouro', 'Só no controle interno', 'Recebido sem nº de TED', 'Sem cadastro · só NC no SIAFI'):
             continue
         ajL = o.get('aj') or ['', '', '']
         if ajL[0] and not str(ajL[2] or '').startswith('Fim trazido do controle'):
