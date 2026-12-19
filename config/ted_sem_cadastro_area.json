@@ -1,0 +1,17 @@
+{
+ "_sobre": "Retorno da área (19/12/2026) sobre as NCs enviadas sem nº de TED no SIAFI. Chave: UG emitente|NC. status: ok = observação confere; rever = observação não confere (a área pesquisou o nº da NC em outra UG). Usado pelo alerta da aba TED (scripts/alertas.py).",
+ "420013|2017NC000017": {"status": "ok", "obs": "Dispensa de TED · processo 21000.014985/2017-87"},
+ "420013|2021NC000013": {"status": "ok", "obs": "Dispensa de TED · processo 04026.000013/2021-84"},
+ "420013|2021NC000019": {"status": "ok", "obs": "Dispensa de TED · processo 04026.000015/2021-73"},
+ "420013|2023NC000004": {"status": "ok", "obs": "Dispensa de TED · processo 21000.042514/2023-15"},
+ "420013|2023NC000007": {"status": "ok", "obs": "Dispensa de TED · processo 21040.001694/2023-09"},
+ "420013|2023NC000008": {"status": "ok", "obs": "Processo do MPA (21042.005356/2023-18); a SDR só ajudou no custeio; sem acesso ao processo"},
+ "420013|2024NC000004": {"status": "ok", "obs": "Dispensa de TED · processo 21022.000614/2024-99 · Embrapa R$ 15.000,00"},
+ "130141|2024NC000004": {"status": "rever", "obs": "A área repetiu a observação da 2024NC000004 da UG 420013 (Embrapa Amapá) e marcou esta como duplicada; são NCs diferentes. Falta a informação da UF de Alagoas."},
+ "130141|2024NC000002": {"status": "rever", "obs": "A área informou o processo 21000.037522/2024-12 e a 2024NC800002, que são do TED 965353 do IFES (UG 420013), não desta NC para a Embrapa GEAF."},
+ "130141|2024NC000003": {"status": "rever", "obs": "A área informou o TED 965353 (R$ 1.800.000,00), que é do IFES, não da UFPR. A 2024NC000031 existe: é devolução da UFPR para a 130141 (09/12/2024)."},
+ "130141|2024NC000006": {"status": "rever", "obs": "NC para a SEGES (apoio às inovações da plataforma Transferegov.br). A área citou a 2024NC800006, que é da UG 420013 para a UFG (TED 946785). Confirmar o processo 21000.062794/2023-70."},
+ "130141|2023NC000001": {"status": "rever", "obs": "A área anotou faturas OCDE/MRE, mas as faturas da OCDE são NCs da UG 420013 para o MRE (240005). Esta NC é da 130141 para a Embrapa Clima Temperado."},
+ "130141|2025NC000001": {"status": "rever", "obs": "A área anotou faturas OCDE/MRE, mas essa é a 2025NC000001 da UG 420013. Esta é da 130141 para a Embrapa GEAF."},
+ "130141|2025NC000002": {"status": "rever", "obs": "A área anotou faturas OCDE/MRE. Esta NC é a emenda do Padre João para a UFU: processo 21000.092681/2025-61, TED 29/2025 e 30/2025 (fontes NV e NW)."}
+}

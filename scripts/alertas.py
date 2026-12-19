@@ -181,8 +181,26 @@ def ted(saida):
         out.append(alerta(menu, 'y', 'comprovar', 'Saldo a comprovar com a vigência encerrada há mais de 60 dias', 'Cobrar o relatório de cumprimento do objeto e a comprovação no SIAFI.', [I(r, 'a comprovar no Tesouro') for r in comp]))
         # 17/12/2026: NC enviada sem nº de TED no SIAFI e sem processo no controle da equipe (ex.: 2025NC000002, 130141 → UFU)
         sc = [r for r in L if r.get('Fase (painel)') == 'Sem cadastro · só NC no SIAFI']
+        # 19/12/2026: retorno da área sobre essas NCs (config/ted_sem_cadastro_area.json, chave "UG emitente|NC")
+        try:
+            AR = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'config', 'ted_sem_cadastro_area.json'), encoding='utf-8'))
+        except Exception:
+            AR = {}
+        def ar_(r):
+            for nc in re.findall(r'\d{4}NC\d{6}', (r.get('Nº TED') or '') + ' ' + (r.get('Plano de ação') or '')):
+                x = AR.get(f"{r.get('UG descentralizadora')}|{nc}")
+                if x:
+                    return x
+            return None
+        sc_ok = [r for r in sc if (ar_(r) or {}).get('status') == 'ok']
+        sc_rv = [r for r in sc if (ar_(r) or {}).get('status') == 'rever']
+        sc_nv = [r for r in sc if not ar_(r)]
+        out.append(alerta(menu, 'r', 'tedsemcadrev', 'NC sem nº de TED: observação da área não confere (rever)', 'A área pesquisou o nº da NC em outra UG (o nº da NC se repete em cada UG). Refazer a busca filtrando pela UG emitente informada aqui e devolver o processo e o TED corretos.',
+                          [I(r, ar_(r)['obs']) for r in sc_rv]))
         out.append(alerta(menu, 'r', 'tedsemcad', 'NC enviada sem nº de TED no SIAFI (confrontar)', 'Confrontar a NC com o processo: localizar o TED assinado, cadastrar o nº no SIAFI/Transferegov e lançar no controle da equipe; se for dispensa de TED, registrar na aba Dispensa.',
-                          [I(r, 'NC ' + (r.get('Plano de ação') or '') + ' sem nº de TED') for r in sc]))
+                          [I(r, 'NC ' + (r.get('Plano de ação') or '') + ' sem nº de TED · ainda sem retorno da área') for r in sc_nv]))
+        out.append(alerta(menu, 'y', 'tedsemcadok', 'NC sem nº de TED: área confirmou (dispensa de TED / outro órgão)', 'Registrar na aba Dispensa do controle de TED da equipe; depois disso a linha sai deste alerta.',
+                          [I(r, ar_(r)['obs']) for r in sc_ok]))
         # (04/11/2026) saiu o alerta "Diferença entre a API do TED e o Tesouro": os valores do TED vêm só do Tesouro e da planilha de controle
     for a in out:
         a['cols'] = COL_TED
