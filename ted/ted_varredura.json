@@ -1,0 +1,26 @@
+{
+ "gerado_em": "19/12/2026 15:54",
+ "problemas": 97,
+ "teds_com_problema": 62,
+ "por_categoria": {
+  "NC cita outro TED": 1,
+  "NC maior que o firmado": 8,
+  "NE cita outro TED": 2,
+  "PF cita outro TED": 1,
+  "PF maior que o TED": 2,
+  "Situação × vigência": 3,
+  "Empenho em mais de um TED": 17,
+  "Empenho maior que a NC": 6,
+  "Fim da vigência divergente": 2,
+  "Mesmo processo com outro nº": 20,
+  "PF maior que a NC": 3,
+  "Sem NC no relatório": 1,
+  "Valor firmado divergente": 5,
+  "PF para outra UG": 26
+ },
+ "por_gravidade": {
+  "alta": 17,
+  "média": 54,
+  "baixa": 26
+ }
+}
